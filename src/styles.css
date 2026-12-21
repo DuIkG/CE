@@ -191,14 +191,51 @@ button.primary.paused { background: #2a4a8a; border-color: #3a62b0; }
 }
 @keyframes fadein { from { opacity: 0; transform: translate(-50%, -6px); } }
 
-/* ---------- Properties ---------- */
-.props {
-  width: 240px;
+/* ---------- Right Sidebar & Properties ---------- */
+.right-sidebar {
+  width: 268px;
   flex-shrink: 0;
   background: var(--panel);
   border-left: 1px solid var(--border);
-  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.sidebar-tabs {
+  display: flex;
+  background: var(--panel-2);
+  border-bottom: 1px solid var(--border);
+  padding: 4px 6px 0;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.sidebar-tab {
+  flex: 1;
+  background: transparent;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 6px 6px 0 0;
+  padding: 6px 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.sidebar-tab:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.04);
+}
+.sidebar-tab.active {
+  background: var(--panel);
+  border-color: var(--border);
+  color: var(--text);
+  font-weight: 600;
+}
+.sidebar-content {
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
+}
+.props {
+  padding: 10px 14px;
 }
 .props h3:first-child { margin-top: 4px; }
 .props .field { display: flex; flex-direction: column; gap: 4px; margin: 10px 0; }
@@ -736,4 +773,249 @@ table.pins td { padding: 3px 0; border-top: 1px solid var(--border); vertical-al
   flex: 1;
   min-height: 0;
   white-space: pre;
+}
+
+/* ---------- Problems Banner & Panel ---------- */
+.problem-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 7px 12px;
+  background: #1a2130;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.problem-banner-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.problem-banner-title {
+  font-weight: 600;
+  color: var(--text);
+}
+.problem-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.problem-banner-actions button {
+  padding: 4px 9px;
+  font-size: 12px;
+}
+.problem-status-pill {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.problem-status-pill.pass {
+  background: rgba(61, 220, 132, 0.16);
+  border: 1px solid var(--sig-1);
+  color: var(--sig-1);
+}
+.problem-status-pill.fail {
+  background: rgba(255, 83, 112, 0.16);
+  border: 1px solid var(--sig-err);
+  color: var(--sig-err);
+}
+.sidebar-pane {
+  padding: 10px 14px;
+}
+.sidebar-pane h3 {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: var(--muted);
+  margin: 4px 0 10px;
+}
+.problem-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.problem-card {
+  background: #151821;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px;
+}
+.problem-card-head,
+.problem-active-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+.problem-order {
+  font-size: 11px;
+  color: var(--muted);
+}
+.diff-badge {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+.diff-easy {
+  background: rgba(61, 220, 132, 0.14);
+  color: var(--sig-1);
+}
+.diff-medium {
+  background: rgba(255, 176, 32, 0.15);
+  color: var(--accent);
+}
+.diff-hard {
+  background: rgba(255, 83, 112, 0.16);
+  color: var(--sig-err);
+}
+.problem-card-title {
+  font-weight: 600;
+  line-height: 1.35;
+}
+.problem-card-desc {
+  font-size: 12px;
+  line-height: 1.4;
+  margin: 6px 0;
+}
+.problem-card-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+}
+.problem-active-title {
+  margin: 2px 0 6px;
+  font-size: 14px;
+  line-height: 1.35;
+}
+.problem-active-desc {
+  margin: 0 0 10px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #c5cbd8;
+}
+.problem-meta-box {
+  background: #151821;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 12px;
+}
+.allowed-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+.allowed-chip {
+  font-size: 10.5px;
+  padding: 1px 6px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: #7ec8ff;
+}
+.problem-hints {
+  margin-top: 10px;
+}
+.hint-toggle {
+  width: 100%;
+  text-align: left;
+  font-size: 12px;
+  padding: 5px 8px;
+}
+.hint-list {
+  margin: 6px 0 0;
+  padding-left: 16px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #c5cbd8;
+}
+.sidebar-pane .row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.sidebar-pane .row button {
+  padding: 5px 8px;
+  font-size: 12px;
+}
+.grade-result {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.grade-summary {
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 12px;
+}
+.grade-pass {
+  background: rgba(61, 220, 132, 0.14);
+  border: 1px solid var(--sig-1);
+}
+.grade-fail {
+  background: rgba(255, 83, 112, 0.14);
+  border: 1px solid var(--sig-err);
+}
+.grade-summary-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.optimal-badge {
+  background: rgba(255, 176, 32, 0.22);
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+}
+.grade-error-msg {
+  margin-top: 6px;
+  line-height: 1.4;
+}
+.grade-tests {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.grade-test-item {
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 12px;
+  border: 1px solid var(--border);
+  background: #151821;
+}
+.grade-test-item.pass {
+  border-left: 3px solid var(--sig-1);
+}
+.grade-test-item.fail {
+  border-left: 3px solid var(--sig-err);
+}
+.grade-test-head {
+  display: flex;
+  gap: 6px;
+  font-weight: 600;
+}
+.grade-test-item.pass .grade-test-head > span:first-child {
+  color: var(--sig-1);
+}
+.grade-test-item.fail .grade-test-head > span:first-child {
+  color: var(--sig-err);
+}
+.grade-test-detail {
+  margin-top: 4px;
+  font-size: 11px;
+  color: #f4a3b0;
 }

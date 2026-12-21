@@ -1,4 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { DEFAULT_PROBLEMS } from './content/defaultProblems';
+import {
+  countCircuitGates,
+  gradeProblem,
+  type ProblemDef,
+  type ProblemGradeResult,
+} from './engine/problems';
 import { Simulator } from './engine/simulator';
 import type { CompType } from './engine/types';
 import { WaveformRecorder } from './engine/waveform';
@@ -8,12 +15,15 @@ import { Canvas, type View } from './ui/Canvas';
 import { CodeExportPanel } from './ui/CodeExportPanel';
 import { openCircuit, saveCircuit } from './ui/fileIO';
 import { Palette } from './ui/Palette';
+import { ProblemsPanel } from './ui/ProblemsPanel';
 import { PropertiesPanel } from './ui/PropertiesPanel';
 import { SubcircuitDialog } from './ui/SubcircuitDialog';
 import { Toolbar, type DrawerTab } from './ui/Toolbar';
 import { TruthTablePanel } from './ui/TruthTablePanel';
 import { WaveformPanel } from './ui/WaveformPanel';
 import { computeFitView, snap } from './ui/geometry';
+
+type SidebarTab = 'props' | 'problems';
 
 /** Khoá topology: chỉ dựng lại netlist khi linh kiện/dây/thuộc tính/IC đổi, không phải khi kéo. */
 function topoKey(c: ReturnType<typeof useCircuit.getState>['circuit']) {
@@ -50,6 +60,12 @@ export default function App() {
   const [sessionId, setSessionId] = useState(0);
   const [drawerTab, setDrawerTab] = useState<DrawerTab | null>(null);
   const [icDialogOpen, setIcDialogOpen] = useState(false);
+  const [sidebarTab, setSidebarTab] = useState<SidebarTab>('props');
+  const [problems] = useState<ProblemDef[]>(() =>
+    [...DEFAULT_PROBLEMS].sort((a, b) => a.order - b.order),
+  );
+  const [activeProblem, setActiveProblem] = useState<ProblemDef | null>(null);
+  const [gradeResult, setGradeResult] = useState<ProblemGradeResult | null>(null);
 
   // ---------- Bộ mô phỏng & Bộ ghi sóng ----------
   const prevSim = useRef<Simulator | undefined>(undefined);
@@ -147,6 +163,8 @@ export default function App() {
   const doNew = useCallback(() => {
     if (!confirmDiscard()) return;
     resetSession();
+    setActiveProblem(null);
+    setGradeResult(null);
     useCircuit.getState().loadCircuit({ version: 1, components: [], wires: [] });
   }, [resetSession]);
 
@@ -156,6 +174,8 @@ export default function App() {
       const r = await openCircuit();
       if (r) {
         resetSession();
+        setActiveProblem(null);
+        setGradeResult(null);
         useCircuit.getState().loadCircuit(r.circuit, r.path);
         flash('Đã mở mạch');
       }
@@ -177,10 +197,47 @@ export default function App() {
     const ex = EXAMPLES.find((e) => e.key === k);
     if (!ex || !confirmDiscard()) return;
     resetSession();
+    setActiveProblem(null);
+    setGradeResult(null);
     useCircuit.getState().loadCircuit(ex.make());
     setView({ x: 40, y: 20, k: 1 });
     flash('Đã mở mạch mẫu: ' + ex.name);
   }, [resetSession, flash]);
+
+  const handleStartProblem = useCallback((prob: ProblemDef) => {
+    if (!confirmDiscard()) return;
+    resetSession();
+    const starter = JSON.parse(JSON.stringify(prob.starterCircuit));
+    useCircuit.getState().loadCircuit(starter);
+    setActiveProblem(prob);
+    setGradeResult(null);
+    setSidebarTab('problems');
+    setView({ x: 40, y: 20, k: 1 });
+    flash(`Đã mở bài tập: ${prob.title}`);
+  }, [resetSession, flash]);
+
+  const handleResetProblem = useCallback(() => {
+    if (!activeProblem) return;
+    resetSession();
+    const starter = JSON.parse(JSON.stringify(activeProblem.starterCircuit));
+    useCircuit.getState().loadCircuit(starter);
+    setGradeResult(null);
+    flash('Đã đặt lại mạch đề bài');
+  }, [activeProblem, resetSession, flash]);
+
+  const handleGradeProblem = useCallback(() => {
+    if (!activeProblem) return;
+    const res = gradeProblem(activeProblem, useCircuit.getState().circuit);
+    setGradeResult(res);
+    setSidebarTab('problems');
+  }, [activeProblem]);
+
+  const handleExitProblem = useCallback(() => {
+    setActiveProblem(null);
+    setGradeResult(null);
+  }, []);
+
+  const gateCount = useMemo(() => countCircuitGates(circuit), [circuit]);
 
   const addAtCenter = useCallback((type: CompType, subcircuitId?: string) => {
     const el = document.querySelector('.canvas');
@@ -312,6 +369,38 @@ export default function App() {
       <div className="main">
         <Palette onAdd={addAtCenter} />
         <div className="center-col">
+          {activeProblem && (
+            <div className="problem-banner" role="region" aria-label="Thanh trạng thái bài tập">
+              <div className="problem-banner-info">
+                <span className="problem-banner-title">📝 {activeProblem.title}</span>
+                <span className="sample-badge mono">
+                  Cổng: {gateCount}
+                  {activeProblem.parGates !== undefined ? ` / ${activeProblem.parGates}` : ''}
+                </span>
+                {gradeResult && (
+                  <span
+                    className={`problem-status-pill ${gradeResult.passed ? 'pass' : 'fail'}`}
+                  >
+                    {gradeResult.passed
+                      ? `✓ Đạt ${gradeResult.passedTests}/${gradeResult.totalTests}`
+                      : `✕ ${gradeResult.passedTests}/${gradeResult.totalTests}`}
+                    {gradeResult.isOptimal ? ' 🏆 Tối ưu!' : ''}
+                  </span>
+                )}
+              </div>
+              <div className="problem-banner-actions">
+                <button type="button" className="primary-sm" onClick={handleGradeProblem}>
+                  ✓ Kiểm tra bài làm
+                </button>
+                <button type="button" onClick={handleResetProblem}>
+                  ↺ Đặt lại đề
+                </button>
+                <button type="button" onClick={handleExitProblem}>
+                  Thoát bài
+                </button>
+              </div>
+            </div>
+          )}
           <div className="canvas-wrap">
             <Canvas
               sim={sim}
@@ -384,7 +473,44 @@ export default function App() {
             </section>
           )}
         </div>
-        <PropertiesPanel sim={sim} tps={tps} />
+        <div className="right-sidebar">
+          <div className="sidebar-tabs" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={sidebarTab === 'props'}
+              className={sidebarTab === 'props' ? 'sidebar-tab active' : 'sidebar-tab'}
+              onClick={() => setSidebarTab('props')}
+            >
+              Thuộc tính
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={sidebarTab === 'problems'}
+              className={sidebarTab === 'problems' ? 'sidebar-tab active' : 'sidebar-tab'}
+              onClick={() => setSidebarTab('problems')}
+            >
+              Bài tập
+            </button>
+          </div>
+          <div className="sidebar-content">
+            {sidebarTab === 'props' ? (
+              <PropertiesPanel sim={sim} tps={tps} />
+            ) : (
+              <ProblemsPanel
+                problems={problems}
+                activeProblem={activeProblem}
+                gradeResult={gradeResult}
+                gateCount={gateCount}
+                onStartProblem={handleStartProblem}
+                onGrade={handleGradeProblem}
+                onResetProblem={handleResetProblem}
+                onExitProblem={handleExitProblem}
+              />
+            )}
+          </div>
+        </div>
       </div>
       <SubcircuitDialog
         open={icDialogOpen}
