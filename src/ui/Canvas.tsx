@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { COMPONENTS } from '../engine/components';
+import { COMPONENTS, formatBusHex } from '../engine/components';
 import type { Simulator } from '../engine/simulator';
 import type { CompInstance, CompType, PinRef } from '../engine/types';
 import { useCircuit } from '../store/circuitStore';
@@ -12,6 +12,7 @@ import {
   rectsIntersect,
   signalColor,
   snap,
+  wireMidpoint,
   wirePath,
 } from './geometry';
 
@@ -79,6 +80,7 @@ export function Canvas({
     toggleSelectWire,
     snapshot,
     moveComponents,
+    updateProps,
     addWire,
     addComponent,
     addSubcircuitInstance,
@@ -278,6 +280,11 @@ export function Canvas({
     } else if (d.kind === 'move') {
       if (d.leadType === 'BUTTON' && d.ids.length === 1) sim.setButton(d.leadId, false);
       else if (d.leadType === 'SWITCH' && !d.moved && d.ids.length === 1) sim.toggleSwitch(d.leadId);
+      else if (d.leadType === 'CONST' && !d.moved && d.ids.length === 1) {
+        const curComp = useCircuit.getState().circuit.components.find((c) => c.id === d.leadId);
+        const nextVal: 0 | 1 = curComp?.props?.value === 1 ? 0 : 1;
+        updateProps(d.leadId, { value: nextVal });
+      }
     } else if (d.kind === 'wire') {
       const w = toWorld(e.clientX, e.clientY);
       const target = nearestPin(circuit.components, w.x, w.y, 14 / view.k + 4, circuit.subcircuits);
@@ -344,22 +351,50 @@ export function Canvas({
           const a = pinPos(w.a);
           const b = pinPos(w.b);
           if (!a || !b) return null;
-          const v = sim.getPin(w.a.comp, w.a.pin);
+          const wireWidth = sim.getPinWidth(w.a.comp, w.a.pin);
           const conflict = sim.isPinConflict(w.a.comp, w.a.pin);
           const d = wirePath(a, b, wireStyle);
           const isSel = selectedWireSet.has(w.id);
+          const onWireDown = (e: React.PointerEvent) => {
+            if (isPanTrigger(e)) return;
+            if (e.button !== 0) return;
+            e.stopPropagation();
+            if (e.shiftKey) toggleSelectWire(w.id);
+            else select({ kind: 'wire', id: w.id });
+          };
+          if (wireWidth > 1) {
+            const bus = sim.getPinBus(w.a.comp, w.a.pin);
+            const hasX = bus.some((bit) => bit === 'X');
+            const busColor = conflict ? 'var(--sig-err)' : hasX ? 'var(--sig-x)' : '#38bdf8';
+            const mid = wireMidpoint(a, b, wireStyle);
+            const hexText = formatBusHex(bus, conflict);
+            const pillW = Math.max(26, hexText.length * 7 + 10);
+            return (
+              <g key={w.id} className="wire" onPointerDown={onWireDown}>
+                <path d={d} className="wire-hit" />
+                {isSel && <path d={d} className="wire-sel" />}
+                <path d={d} fill="none" stroke={busColor} strokeWidth={5} strokeLinecap="round" />
+                <g className="bus-pill" transform={`translate(${mid.x} ${mid.y})`}>
+                  <rect
+                    x={-pillW / 2}
+                    y={-9}
+                    width={pillW}
+                    height={18}
+                    rx={4}
+                    fill="var(--panel)"
+                    stroke={busColor}
+                    strokeWidth={1.2}
+                  />
+                  <text y={3.5} textAnchor="middle" className="bus-pill-text mono" fill={busColor}>
+                    {hexText}
+                  </text>
+                </g>
+              </g>
+            );
+          }
+          const v = sim.getPin(w.a.comp, w.a.pin);
           return (
-            <g
-              key={w.id}
-              className="wire"
-              onPointerDown={(e) => {
-                if (isPanTrigger(e)) return;
-                if (e.button !== 0) return;
-                e.stopPropagation();
-                if (e.shiftKey) toggleSelectWire(w.id);
-                else select({ kind: 'wire', id: w.id });
-              }}
-            >
+            <g key={w.id} className="wire" onPointerDown={onWireDown}>
               <path d={d} className="wire-hit" />
               {isSel && <path d={d} className="wire-sel" />}
               <path d={d} fill="none" stroke={signalColor(v, conflict)} strokeWidth={v === 1 ? 3.5 : 2.5} strokeLinecap="round" />

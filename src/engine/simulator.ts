@@ -1,5 +1,5 @@
 import { DEFAULT_CLOCK_HALF, resolveCompDef, type CompDef } from './components';
-import type { Circuit, CompInstance, Signal, SubcircuitDef } from './types';
+import type { Circuit, CompInstance, CompProps, Signal, SubcircuitDef } from './types';
 
 interface SimComp {
   inst: CompInstance;
@@ -7,15 +7,30 @@ interface SimComp {
   inNets: number[];
   outNets: number[];
   out: Signal[];
+  outBus: Signal[][];
   state: any;
   subcircuitSig?: string;
 }
 
 interface SimNet {
   value: Signal;
+  bits: Signal[];
+  width: number;
   conflict: boolean;
+  widthMismatch: boolean;
   drivers: [number, number][]; // [compIndex, outputIndex]
   readers: number[];
+}
+
+function sameStructProps(a?: CompProps, b?: CompProps): boolean {
+  return (
+    (a?.value ?? 0) === (b?.value ?? 0) &&
+    a?.width === b?.width &&
+    a?.mode === b?.mode &&
+    a?.selBits === b?.selBits &&
+    a?.bits === b?.bits &&
+    !!a?.useEnable === !!b?.useEnable
+  );
 }
 
 /** Số tick liên tục không ổn định (khi không có clock) trước khi báo dao động. */
@@ -109,6 +124,7 @@ export class Simulator {
     }
     const pendingComps: PendingComp[] = [];
     const outerPins: string[] = [];
+    const pinWidthMap = new Map<string, number>();
 
     const expand = (
       subCircuit: Circuit,
@@ -135,6 +151,7 @@ export class Simulator {
             const k = pinKey(fullId, p.name);
             parent.set(k, k);
             outerPins.push(k);
+            pinWidthMap.set(k, 1);
           }
 
           if (stack.includes(subId)) {
@@ -167,10 +184,16 @@ export class Simulator {
           );
 
           for (const ip of subDef.inputs) {
-            union(pinKey(fullId, ip.name), pinKey(childPrefix + ip.targetCompId, ip.targetPin));
+            const outerK = pinKey(fullId, ip.name);
+            const innerK = pinKey(childPrefix + ip.targetCompId, ip.targetPin);
+            pinWidthMap.set(outerK, pinWidthMap.get(innerK) ?? 1);
+            union(outerK, innerK);
           }
           for (const op of subDef.outputs) {
-            union(pinKey(fullId, op.name), pinKey(childPrefix + op.targetCompId, op.targetPin));
+            const outerK = pinKey(fullId, op.name);
+            const innerK = pinKey(childPrefix + op.targetCompId, op.targetPin);
+            pinWidthMap.set(outerK, pinWidthMap.get(innerK) ?? 1);
+            union(outerK, innerK);
           }
           continue;
         }
@@ -180,6 +203,7 @@ export class Simulator {
         for (const p of [...def.inputs, ...def.outputs]) {
           const k = pinKey(fullId, p.name);
           parent.set(k, k);
+          pinWidthMap.set(k, p.width ?? 1);
         }
         if (!mappedInputIds.has(inst.id) && !mappedOutputIds.has(inst.id)) {
           const fullInst = prefix ? { ...inst, id: fullId } : inst;
@@ -207,6 +231,17 @@ export class Simulator {
       new Set<string>(),
     );
 
+    const rootWidths = new Map<string, Set<number>>();
+    for (const [k, w] of pinWidthMap.entries()) {
+      const r = find(k);
+      let set = rootWidths.get(r);
+      if (!set) {
+        set = new Set<number>();
+        rootWidths.set(r, set);
+      }
+      set.add(w);
+    }
+
     const rootNet = new Map<string, number>();
     const netOf = (k: string): number => {
       const r = find(k);
@@ -214,7 +249,23 @@ export class Simulator {
       if (n === undefined) {
         n = this.nets.length;
         rootNet.set(r, n);
-        this.nets.push({ value: 'X', conflict: false, drivers: [], readers: [] });
+        const ws = rootWidths.get(r);
+        const arr = ws ? Array.from(ws) : [1];
+        const minW = Math.min(...arr);
+        const maxW = Math.max(...arr);
+        const widthMismatch = arr.length > 1;
+        if (widthMismatch) {
+          this.addError(`Lệch độ rộng bus: ${minW}-bit nối với ${maxW}-bit`);
+        }
+        this.nets.push({
+          value: 'X',
+          bits: Array(maxW).fill('X') as Signal[],
+          width: maxW,
+          conflict: widthMismatch,
+          widthMismatch,
+          drivers: [],
+          readers: [],
+        });
       }
       this.pinNet.set(k, n);
       return n;
@@ -226,13 +277,20 @@ export class Simulator {
       const ci = this.comps.length;
       const props = inst.props ?? {};
       const old = getPrevComp(inst.id);
-      const reuse = !!old && old.inst.type === inst.type && old.subcircuitSig === subcircuitSig;
+      const reuse =
+        !!old &&
+        old.inst.type === inst.type &&
+        old.subcircuitSig === subcircuitSig &&
+        sameStructProps(old.inst.props, inst.props);
       const comp: SimComp = {
         inst,
         def,
         inNets: def.inputs.map((p) => netOf(pinKey(inst.id, p.name))),
         outNets: def.outputs.map((p) => netOf(pinKey(inst.id, p.name))),
         out: reuse ? [...old.out] : def.outputs.map(() => 'X' as Signal),
+        outBus: reuse
+          ? old.outBus.map((b) => [...b])
+          : def.outputs.map((p) => Array(p.width ?? 1).fill('X') as Signal[]),
         state: reuse ? structuredClone(old.state) : def.initState(props),
         subcircuitSig,
       };
@@ -256,25 +314,54 @@ export class Simulator {
   /** Tính lại giá trị một net từ các nguồn lái nó. Trả về true nếu giá trị đổi. */
   private resolveNet(n: number): boolean {
     const net = this.nets[n];
-    let v: Signal = 'X';
+    if (net.widthMismatch) {
+      const hadNonX = net.value !== 'X' || net.bits.some((b) => b !== 'X');
+      net.conflict = true;
+      net.value = 'X';
+      for (let i = 0; i < net.bits.length; i++) net.bits[i] = 'X';
+      return hadNonX;
+    }
+
+    const w = net.width;
+    const nextBits: Signal[] = new Array(w).fill('X');
     let conflict = false;
+
     if (net.drivers.length > 0) {
-      v = this.comps[net.drivers[0][0]].out[net.drivers[0][1]];
+      const [c0, o0] = net.drivers[0];
+      const bus0 = this.comps[c0].outBus[o0] ?? [];
+      for (let b = 0; b < w; b++) {
+        nextBits[b] = bus0[b] ?? 'X';
+      }
       for (let i = 1; i < net.drivers.length; i++) {
-        const [c, o] = net.drivers[i];
-        if (this.comps[c].out[o] !== v) {
-          v = 'X';
-          conflict = true;
+        const [ci, oi] = net.drivers[i];
+        const busI = this.comps[ci].outBus[oi] ?? [];
+        for (let b = 0; b < w; b++) {
+          const bit = busI[b] ?? 'X';
+          if (bit !== nextBits[b]) {
+            conflict = true;
+            break;
+          }
+        }
+        if (conflict) break;
+      }
+      if (conflict) {
+        nextBits.fill('X');
+      }
+    }
+
+    let bitsChanged = net.bits.length !== w;
+    if (!bitsChanged) {
+      for (let b = 0; b < w; b++) {
+        if (net.bits[b] !== nextBits[b]) {
+          bitsChanged = true;
           break;
         }
       }
     }
     net.conflict = conflict;
-    if (net.value !== v) {
-      net.value = v;
-      return true;
-    }
-    return false;
+    net.bits = nextBits;
+    net.value = nextBits[0] ?? 'X';
+    return bitsChanged;
   }
 
   /** Chạy một bước mô phỏng. */
@@ -297,22 +384,39 @@ export class Simulator {
     if (current.size === 0) return;
 
     // Pha 1: tính tất cả linh kiện với giá trị net cũ.
-    const updates: [number, number, Signal][] = [];
+    const updates: [number, number, Signal[]][] = [];
     for (const ci of current) {
       const c = this.comps[ci];
       const inputs = c.inNets.map((n) => this.nets[n].value);
-      const r = c.def.evaluate(inputs, c.state, c.inst.props ?? {});
+      const inBus = c.inNets.map((n) => this.nets[n].bits);
+      const r = c.def.evaluate(inputs, c.state, c.inst.props ?? {}, inBus);
       if (r.state !== undefined) c.state = r.state;
-      for (let k = 0; k < r.out.length; k++) {
-        if (r.out[k] !== c.out[k]) updates.push([ci, k, r.out[k]]);
+      const nextOutBus = r.outBus ?? r.out.map((v) => [v]);
+      const count = Math.max(r.out.length, nextOutBus.length);
+      for (let k = 0; k < count; k++) {
+        const nb = nextOutBus[k] ?? [r.out[k] ?? 'X'];
+        const ob = c.outBus[k] ?? [];
+        let diff = nb.length !== ob.length;
+        if (!diff) {
+          for (let b = 0; b < nb.length; b++) {
+            if (nb[b] !== ob[b]) {
+              diff = true;
+              break;
+            }
+          }
+        }
+        if (diff) updates.push([ci, k, nb]);
       }
     }
 
     // Pha 2: áp dụng đầu ra mới, lan sang các linh kiện đọc net đó.
     const touched = new Set<number>();
-    for (const [ci, k, v] of updates) {
-      this.comps[ci].out[k] = v;
-      touched.add(this.comps[ci].outNets[k]);
+    for (const [ci, k, nb] of updates) {
+      this.comps[ci].outBus[k] = [...nb];
+      this.comps[ci].out[k] = nb[0] ?? 'X';
+      if (k < this.comps[ci].outNets.length) {
+        touched.add(this.comps[ci].outNets[k]);
+      }
     }
     for (const n of touched) {
       if (this.resolveNet(n)) {
@@ -373,10 +477,38 @@ export class Simulator {
     this.touch(i);
   }
 
+  setConst(compId: string, val: 0 | 1): void {
+    const i = this.index.get(compId);
+    if (i === undefined) return;
+    this.comps[i].state = { ...this.comps[i].state, value: val === 1 ? 1 : 0 };
+    this.touch(i);
+  }
+
+  setRamCell(compId: string, addr: number, val: number): void {
+    const i = this.index.get(compId);
+    if (i === undefined) return;
+    const c = this.comps[i];
+    const baseMem = Array.isArray(c.state?.mem) && c.state.mem.length === 16 ? c.state.mem : Array(16).fill(0);
+    const nextMem = [...baseMem];
+    nextMem[addr & 0xf] = val & 0xf;
+    c.state = { ...c.state, mem: nextMem };
+    this.touch(i);
+  }
+
   // ---------- Đọc trạng thái ----------
   getPin(compId: string, pin: string): Signal {
     const n = this.pinNet.get(pinKey(compId, pin));
     return n === undefined ? 'X' : this.nets[n].value;
+  }
+
+  getPinBus(compId: string, pin: string): Signal[] {
+    const n = this.pinNet.get(pinKey(compId, pin));
+    return n === undefined ? ['X'] : [...this.nets[n].bits];
+  }
+
+  getPinWidth(compId: string, pin: string): number {
+    const n = this.pinNet.get(pinKey(compId, pin));
+    return n === undefined ? 1 : this.nets[n].width;
   }
 
   isPinConflict(compId: string, pin: string): boolean {

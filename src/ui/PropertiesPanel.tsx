@@ -6,9 +6,16 @@ import {
   MAX_NOTE_FONT_SIZE,
   MIN_GATE_INPUTS,
   MIN_NOTE_FONT_SIZE,
+  clampBusWidth,
+  clampDecoderBits,
   clampGateInputs,
+  clampMuxSelBits,
   clampNoteFontSize,
+  clampSplitterWidth,
+  formatBusBinary,
+  formatBusHex,
   isMultiInputGate,
+  normalizeRamMem,
   resolveCompDef,
 } from '../engine/components';
 import type { Simulator } from '../engine/simulator';
@@ -97,7 +104,7 @@ export function PropertiesPanel({ sim, tps }: { sim: Simulator; tps: number }) {
         <p className="muted">{circuit.components.length} linh kiện · {circuit.wires.length} dây</p>
         {sim.errors.length > 0 && (
           <div className="props-error">
-            <b>Lỗi mô phỏng IC:</b>
+            <b>Lỗi mô phỏng mạch:</b>
             <ul>
               {sim.errors.map((err, i) => (
                 <li key={i}>{err}</li>
@@ -119,19 +126,28 @@ export function PropertiesPanel({ sim, tps }: { sim: Simulator; tps: number }) {
     const wireLabel = w && srcComp
       ? `${getCompLabel(srcComp, circuit.subcircuits)} · ${srcPinDef?.label ?? w.a.pin}`
       : 'Dây nối';
+    const wireWidth = w ? sim.getPinWidth(w.a.comp, w.a.pin) : 1;
+    const bus = w && wireWidth > 1 ? sim.getPinBus(w.a.comp, w.a.pin) : null;
     const val = w ? sim.getPin(w.a.comp, w.a.pin) : 'X';
     const conflict = w ? sim.isPinConflict(w.a.comp, w.a.pin) : false;
 
     return (
       <aside className="props">
-        <h3>Dây nối</h3>
+        <h3>Dây nối {wireWidth > 1 ? `(${wireWidth}-bit)` : ''}</h3>
         {w && (
           <>
             <p>
               Giá trị:{' '}
-              <b className={`mono ${conflict ? 'v-conflict' : `v-${fmt(val)}`}`}>
-                {fmt(val)}{conflict ? ' (xung đột)' : ''}
-              </b>
+              {bus ? (
+                <b className={`mono ${conflict ? 'v-conflict' : 'v-hex'}`}>
+                  {formatBusHex(bus, conflict)} ({formatBusBinary(bus)})
+                  {conflict ? ' (xung đột)' : ''}
+                </b>
+              ) : (
+                <b className={`mono ${conflict ? 'v-conflict' : `v-${fmt(val)}`}`}>
+                  {fmt(val)}{conflict ? ' (xung đột)' : ''}
+                </b>
+              )}
             </p>
             <p className="muted" style={{ fontSize: 12 }}>
               Nguồn: {wireLabel}
@@ -265,6 +281,165 @@ export function PropertiesPanel({ sim, tps }: { sim: Simulator; tps: number }) {
           <span className="muted">≈ {(tps / (2 * half)).toFixed(2)} Hz ở tốc độ hiện tại</span>
         </label>
       )}
+      {inst.type === 'CONST' && (() => {
+        const curVal: 0 | 1 = inst.props?.value === 1 ? 1 : 0;
+        return (
+          <div className="field">
+            <span>Giá trị hằng số</span>
+            <div className="row" style={{ marginTop: 4 }}>
+              <button
+                type="button"
+                className={curVal === 0 ? 'btn-toggle active' : 'btn-toggle'}
+                onClick={() => updateProps(inst.id, { value: 0 })}
+              >
+                0 (Thấp)
+              </button>
+              <button
+                type="button"
+                className={curVal === 1 ? 'btn-toggle active' : 'btn-toggle'}
+                onClick={() => updateProps(inst.id, { value: 1 })}
+              >
+                1 (Cao)
+              </button>
+            </div>
+          </div>
+        );
+      })()}
+      {inst.type === 'SPLITTER' && (() => {
+        const mode = inst.props?.mode === 'merge' ? 'merge' : 'split';
+        const width = clampSplitterWidth(inst.props?.width);
+        return (
+          <>
+            <label className="field">
+              Chế độ
+              <select
+                value={mode}
+                onChange={(e) => updateProps(inst.id, { mode: e.target.value as 'split' | 'merge' })}
+              >
+                <option value="split">Chia bus (1 → N bit)</option>
+                <option value="merge">Gộp bus (N bit → 1)</option>
+              </select>
+            </label>
+            <label className="field">
+              Độ rộng bus
+              <select
+                value={width}
+                onChange={(e) => updateProps(inst.id, { width: Number(e.target.value) as 4 | 8 })}
+              >
+                <option value={4}>4-bit</option>
+                <option value={8}>8-bit</option>
+              </select>
+            </label>
+          </>
+        );
+      })()}
+      {inst.type === 'MUX' && (() => {
+        const width = clampBusWidth(inst.props?.width);
+        const selBits = clampMuxSelBits(inst.props?.selBits);
+        return (
+          <>
+            <label className="field">
+              Cấu hình ngõ vào
+              <select
+                value={selBits}
+                onChange={(e) => updateProps(inst.id, { selBits: Number(e.target.value) as 1 | 2 })}
+              >
+                <option value={1}>2 → 1 (1 chân chọn S)</option>
+                <option value={2}>4 → 1 (2 chân chọn S0, S1)</option>
+              </select>
+            </label>
+            <label className="field">
+              Độ rộng dữ liệu
+              <select
+                value={width}
+                onChange={(e) => updateProps(inst.id, { width: Number(e.target.value) as 1 | 4 | 8 })}
+              >
+                <option value={1}>1-bit</option>
+                <option value={4}>4-bit</option>
+                <option value={8}>8-bit</option>
+              </select>
+            </label>
+          </>
+        );
+      })()}
+      {inst.type === 'DECODER' && (() => {
+        const bits = clampDecoderBits(inst.props?.bits);
+        const useEnable = !!inst.props?.useEnable;
+        return (
+          <>
+            <label className="field">
+              Số bit giải mã
+              <select
+                value={bits}
+                onChange={(e) => updateProps(inst.id, { bits: Number(e.target.value) as 2 | 3 })}
+              >
+                <option value={2}>2 → 4</option>
+                <option value={3}>3 → 8</option>
+              </select>
+            </label>
+            <label className="field-inline">
+              <input
+                type="checkbox"
+                checked={useEnable}
+                onChange={(e) => updateProps(inst.id, { useEnable: e.target.checked })}
+              />
+              <span>Có chân cho phép (EN)</span>
+            </label>
+          </>
+        );
+      })()}
+      {inst.type === 'RAM' && (() => {
+        const simState = sim.getState(inst.id);
+        const mem = normalizeRamMem(
+          Array.isArray(simState?.mem) ? simState.mem : inst.props?.mem,
+        );
+        return (
+          <div className="field">
+            <div className="ram-header">
+              <span>Nội dung RAM (16×4 hex)</span>
+              <button
+                type="button"
+                className="watch-btn compact"
+                onClick={() => {
+                  const zeros = Array(16).fill(0);
+                  for (let a = 0; a < 16; a++) sim.setRamCell(inst.id, a, 0);
+                  updateProps(inst.id, { mem: zeros });
+                }}
+              >
+                Xoá về 0
+              </button>
+            </div>
+            <div className="ram-grid">
+              {mem.map((cellVal, addr) => {
+                const hexAddr = addr.toString(16).toUpperCase();
+                return (
+                  <label key={addr} className="ram-cell">
+                    <span className="ram-addr mono">{hexAddr}</span>
+                    <select
+                      aria-label={`Ô nhớ ${hexAddr}`}
+                      className="mono"
+                      value={cellVal}
+                      onChange={(e) => {
+                        const nextVal = Number(e.target.value) & 0xf;
+                        sim.setRamCell(inst.id, addr, nextVal);
+                        const nextMem = [...mem];
+                        nextMem[addr] = nextVal;
+                        updateProps(inst.id, { mem: nextMem });
+                      }}
+                    >
+                      {Array.from({ length: 16 }, (_, v) => (
+                        <option key={v} value={v}>
+                          {v.toString(16).toUpperCase()}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })()}
       {(def.inputs.length > 0 || def.outputs.length > 0) && (
         <table className="pins">
           <thead>
@@ -276,16 +451,24 @@ export function PropertiesPanel({ sim, tps }: { sim: Simulator; tps: number }) {
           </thead>
           <tbody>
             {[...def.inputs.map((p) => ['vào', p] as const), ...def.outputs.map((p) => ['ra', p] as const)].map(([dir, p]) => {
+              const pWidth = p.width ?? 1;
               const v = sim.getPin(inst.id, p.name);
               const conflict = sim.isPinConflict(inst.id, p.name);
+              const bus = pWidth > 1 ? sim.getPinBus(inst.id, p.name) : null;
               const chId = `${inst.id}:${p.name}`;
               const isWatched = watchedIds.has(chId);
               const pinLabel = p.label ?? p.name;
               return (
                 <tr key={p.name}>
-                  <td>{pinLabel} <span className="muted">({dir})</span></td>
-                  <td className={`mono ${conflict ? 'v-conflict' : `v-${fmt(v)}`}`} title={conflict ? 'Xung đột tín hiệu' : undefined}>
-                    {fmt(v)}{conflict ? '!' : ''}
+                  <td>
+                    {pinLabel} <span className="muted">({dir}{pWidth > 1 ? ` · ${pWidth}b` : ''})</span>
+                  </td>
+                  <td
+                    className={`mono ${conflict ? 'v-conflict' : bus ? 'v-hex' : `v-${fmt(v)}`}`}
+                    title={conflict ? 'Xung đột tín hiệu' : undefined}
+                  >
+                    {bus ? `${formatBusHex(bus, conflict)} (${formatBusBinary(bus)})` : fmt(v)}
+                    {conflict ? '!' : ''}
                   </td>
                   <td>
                     <button

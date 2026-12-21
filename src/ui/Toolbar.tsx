@@ -96,7 +96,7 @@ export function Toolbar(p: Props) {
         {p.oscillating && <span className="warn" title="Mạch không bao giờ ổn định">⚠ Mạch đang dao động!</span>}
         {simErrors.length > 0 && (
           <span className="warn warn-err" title={simErrors.join('\n')}>
-            ⚠ Lỗi IC ({simErrors.length})
+            ⚠ Lỗi mạch ({simErrors.length})
           </span>
         )}
       </div>

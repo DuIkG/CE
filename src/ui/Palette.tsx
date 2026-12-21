@@ -5,9 +5,12 @@ import { PALETTE_MIME, SUBCIRCUIT_MIME } from './Canvas';
 
 /** Icon nhỏ cho từng linh kiện trong palette. */
 const ICONS: Record<string, string> = {
-  SWITCH: '⏻', BUTTON: '◉', CLOCK: '⎍',
+  SWITCH: '⏻', BUTTON: '◉', CLOCK: '⎍', CONST: '1/0',
   AND: '&', OR: '≥1', NOT: '¬', NAND: '⊼', NOR: '⊽', XOR: '⊕', XNOR: '⊙',
-  DFF: 'D', LED: '●', HEX: '8', NOTE: '📝',
+  MUX: '⑂', DECODER: '⑃',
+  DFF: 'D', REG4: 'R4', RAM: '▤',
+  LED: '●', HEX: '8',
+  SPLITTER: '⑄', NOTE: '📝',
 };
 
 export function Palette({ onAdd }: { onAdd: (type: CompType, subcircuitId?: string) => void }) {

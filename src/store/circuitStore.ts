@@ -4,9 +4,14 @@ import {
   DEFAULT_CLOCK_HALF,
   DEFAULT_NOTE_FONT_SIZE,
   DEFAULT_NOTE_TEXT,
+  clampBusWidth,
+  clampDecoderBits,
   clampGateInputs,
+  clampMuxSelBits,
   clampNoteFontSize,
+  clampSplitterWidth,
   isMultiInputGate,
+  normalizeRamMem,
   resolveCompDef,
 } from '../engine/components';
 import {
@@ -219,7 +224,17 @@ export const useCircuit = create<CircuitState>((set, get) => ({
         ? { half: DEFAULT_CLOCK_HALF }
         : type === 'NOTE'
           ? { text: DEFAULT_NOTE_TEXT, fontSize: DEFAULT_NOTE_FONT_SIZE }
-          : {};
+          : type === 'CONST'
+            ? { value: 0 }
+            : type === 'SPLITTER'
+              ? { mode: 'split', width: 4 }
+              : type === 'MUX'
+                ? { width: 1, selBits: 1 }
+                : type === 'DECODER'
+                  ? { bits: 2, useEnable: false }
+                  : type === 'RAM'
+                    ? { mem: Array(16).fill(0) }
+                    : {};
     const c = get().circuit;
     get().commit({ ...c, components: [...c.components, { id, type, x, y, rot: 0, props }] });
     set({ selected: { kind: 'comp', id }, selectedCompIds: [id], selectedWireIds: [] });
@@ -324,11 +339,48 @@ export const useCircuit = create<CircuitState>((set, get) => ({
       if (k.type === 'NOTE' && nextProps.fontSize !== undefined) {
         nextProps.fontSize = clampNoteFontSize(nextProps.fontSize);
       }
+      if (k.type === 'CONST' && nextProps.value !== undefined) {
+        nextProps.value = nextProps.value === 1 ? 1 : 0;
+      }
+      if (k.type === 'SPLITTER') {
+        if (nextProps.mode !== undefined) {
+          nextProps.mode = nextProps.mode === 'merge' ? 'merge' : 'split';
+        }
+        if (nextProps.width !== undefined) {
+          nextProps.width = clampSplitterWidth(nextProps.width);
+        }
+      }
+      if (k.type === 'MUX') {
+        if (nextProps.width !== undefined) {
+          nextProps.width = clampBusWidth(nextProps.width);
+        }
+        if (nextProps.selBits !== undefined) {
+          nextProps.selBits = clampMuxSelBits(nextProps.selBits);
+        }
+      }
+      if (k.type === 'DECODER') {
+        if (nextProps.bits !== undefined) {
+          nextProps.bits = clampDecoderBits(nextProps.bits);
+        }
+        if (nextProps.useEnable !== undefined) {
+          nextProps.useEnable = !!nextProps.useEnable;
+        }
+      }
+      if (k.type === 'RAM' && nextProps.mem !== undefined) {
+        nextProps.mem = normalizeRamMem(nextProps.mem);
+      }
       updatedComp = { ...k, props: nextProps };
       return updatedComp;
     });
+    const pinShapeChanged =
+      props.inputs !== undefined ||
+      props.mode !== undefined ||
+      props.width !== undefined ||
+      props.selBits !== undefined ||
+      props.bits !== undefined ||
+      props.useEnable !== undefined;
     let wires = c.wires;
-    if (updatedComp && props.inputs !== undefined) {
+    if (updatedComp && pinShapeChanged) {
       const def = resolveCompDef(updatedComp, c.subcircuits);
       const validPins = new Set([...def.inputs, ...def.outputs].map((p) => p.name));
       wires = c.wires.filter(
@@ -338,7 +390,7 @@ export const useCircuit = create<CircuitState>((set, get) => ({
       );
     }
     get().commit({ ...c, components, wires });
-    if (updatedComp && props.inputs !== undefined) {
+    if (updatedComp && pinShapeChanged) {
       get().syncWaveformChannels();
     }
   },
@@ -614,6 +666,48 @@ function sanitizeCircuitObject(data: any): Circuit {
           fontSize: clampNoteFontSize(c.props?.fontSize),
         };
         return { ...c, props: nextProps };
+      }
+      if (c.type === 'CONST') {
+        return {
+          ...c,
+          props: { ...(c.props ?? {}), value: c.props?.value === 1 ? 1 : 0 },
+        };
+      }
+      if (c.type === 'SPLITTER') {
+        return {
+          ...c,
+          props: {
+            ...(c.props ?? {}),
+            mode: c.props?.mode === 'merge' ? 'merge' : 'split',
+            width: clampSplitterWidth(c.props?.width),
+          },
+        };
+      }
+      if (c.type === 'MUX') {
+        return {
+          ...c,
+          props: {
+            ...(c.props ?? {}),
+            width: clampBusWidth(c.props?.width),
+            selBits: clampMuxSelBits(c.props?.selBits),
+          },
+        };
+      }
+      if (c.type === 'DECODER') {
+        return {
+          ...c,
+          props: {
+            ...(c.props ?? {}),
+            bits: clampDecoderBits(c.props?.bits),
+            useEnable: !!c.props?.useEnable,
+          },
+        };
+      }
+      if (c.type === 'RAM' && c.props?.mem !== undefined) {
+        return {
+          ...c,
+          props: { ...(c.props ?? {}), mem: normalizeRamMem(c.props.mem) },
+        };
       }
       return c;
     });

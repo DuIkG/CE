@@ -1,7 +1,8 @@
 import { Simulator } from './simulator';
-import type { Circuit, Signal, SubcircuitDef } from './types';
+import type { Circuit, CompType, Signal, SubcircuitDef } from './types';
 
 export const MAX_TRUTH_TABLE_INPUTS = 8; // tối đa 2^8 = 256 hàng
+export const SEQUENTIAL_TYPES = new Set<CompType>(['CLOCK', 'DFF', 'REG4', 'RAM']);
 
 export interface TruthTableInput {
   compId: string;
@@ -58,7 +59,7 @@ function hasSequentialElement(
   visitedStack: Set<string>,
 ): boolean {
   for (const inst of circuit.components) {
-    if (inst.type === 'CLOCK' || inst.type === 'DFF') {
+    if (SEQUENTIAL_TYPES.has(inst.type)) {
       return true;
     }
     if (inst.type === 'SUBCIRCUIT') {
@@ -156,14 +157,14 @@ export function generateTruthTable(
   }
 
   const hasSeq =
-    sim.comps.some((c) => c.inst.type === 'CLOCK' || c.inst.type === 'DFF') ||
+    sim.comps.some((c) => SEQUENTIAL_TYPES.has(c.inst.type)) ||
     hasSequentialElement(circuit, circuit.subcircuits ?? {}, new Set<string>());
   if (hasSeq) {
     return {
       ok: false,
       errorCode: 'SEQUENTIAL_COMPONENT',
       message:
-        'Mạch có chứa linh kiện tuần tự (Xung Clock / D Flip-Flop). Bảng chân trị tự động chỉ áp dụng cho mạch tổ hợp.',
+        'Mạch có chứa linh kiện tuần tự (Clock / Flip-Flop / Thanh ghi / RAM). Bảng chân trị tự động chỉ áp dụng cho mạch tổ hợp.',
       inputs,
       outputs,
     };

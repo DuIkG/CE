@@ -1,7 +1,12 @@
 import { memo } from 'react';
 import {
   DEFAULT_NOTE_TEXT,
+  clampBusWidth,
+  clampDecoderBits,
+  clampMuxSelBits,
   clampNoteFontSize,
+  clampSplitterWidth,
+  formatBusHex,
   resolveCompDef,
 } from '../engine/components';
 import type { Simulator } from '../engine/simulator';
@@ -34,6 +39,15 @@ export function stubEnd(type: CompType, input: boolean, pinY = 0): number {
   if (type === 'SUBCIRCUIT') {
     return input ? -50 : 50;
   }
+  if (type === 'SPLITTER' || type === 'MUX' || type === 'DECODER') {
+    return input ? -30 : 30;
+  }
+  if (type === 'REG4') {
+    return input ? -35 : 35;
+  }
+  if (type === 'RAM') {
+    return input ? -45 : 45;
+  }
   if (input) {
     if (type === 'LED') return -14;
     if (type === 'OR' || type === 'NOR') return Math.abs(pinY) >= 20 ? -24 : -18;
@@ -41,7 +55,7 @@ export function stubEnd(type: CompType, input: boolean, pinY = 0): number {
     return type === 'DFF' || type === 'HEX' ? -30 : -20;
   }
   const ends: Partial<Record<CompType, number>> = {
-    AND: 20, NAND: 28, OR: 22, NOR: 30, XOR: 22, XNOR: 30, NOT: 22, DFF: 30,
+    AND: 20, NAND: 28, OR: 22, NOR: 30, XOR: 22, XNOR: 30, NOT: 22, DFF: 30, CONST: 20,
   };
   return ends[type] ?? 20;
 }
@@ -131,6 +145,127 @@ function ComponentViewInner({ inst, sim, selected, onBodyDown, onPinDown, onNote
         <g>
           <rect x={-20} y={-20} width={40} height={40} rx={6} fill="var(--body)" stroke={stroke} strokeWidth={2} />
           <path d="M -13 6 H -6 V -6 H 2 V 6 H 9 V -6 H 13" fill="none" stroke={c} strokeWidth={2.5} />
+        </g>
+      );
+      break;
+    }
+    case 'CONST': {
+      const v: 0 | 1 = state?.value === 1 || (state?.value === undefined && inst.props?.value === 1) ? 1 : 0;
+      body = (
+        <g className="clickable">
+          <rect x={-20} y={-20} width={40} height={40} rx={8} fill="var(--body)" stroke={stroke} strokeWidth={2} />
+          <circle r={12} fill={v === 1 ? 'rgba(61, 220, 132, 0.2)' : 'rgba(75, 84, 104, 0.25)'} stroke={v === 1 ? 'var(--sig-1)' : 'var(--sig-0)'} strokeWidth={1.5} />
+          <text y={5} textAnchor="middle" fontSize={14} fontWeight={700} fill={v === 1 ? 'var(--sig-1)' : 'var(--stroke)'} className="mono">
+            {v}
+          </text>
+        </g>
+      );
+      break;
+    }
+    case 'SPLITTER': {
+      const mode = inst.props?.mode === 'merge' ? 'merge' : 'split';
+      const width = clampSplitterWidth(inst.props?.width);
+      const halfH = def.h / 2;
+      body = (
+        <g>
+          <rect x={-30} y={-halfH} width={60} height={def.h} rx={5} fill="var(--body)" stroke={stroke} strokeWidth={2} />
+          <text y={-4} className="comp-title" textAnchor="middle">{mode === 'split' ? 'CHIA' : 'GỘP'}</text>
+          <text y={10} className="pin-text small" textAnchor="middle">{width}b</text>
+          {def.inputs.map((p) => (
+            <text key={p.name} x={-24} y={p.y + 3} className="pin-text small" textAnchor="start">
+              {p.label ?? p.name}
+            </text>
+          ))}
+          {def.outputs.map((p) => (
+            <text key={p.name} x={24} y={p.y + 3} className="pin-text small" textAnchor="end">
+              {p.label ?? p.name}
+            </text>
+          ))}
+        </g>
+      );
+      break;
+    }
+    case 'MUX': {
+      const width = clampBusWidth(inst.props?.width);
+      const selBits = clampMuxSelBits(inst.props?.selBits);
+      const halfH = def.h / 2;
+      const trapPath = `M -30 ${-halfH} L 30 ${-halfH + 10} L 30 ${halfH - 10} L -30 ${halfH} Z`;
+      body = (
+        <g>
+          <path d={trapPath} fill="var(--body)" stroke={stroke} strokeWidth={2} />
+          <text y={-2} className="comp-title" textAnchor="middle">MUX</text>
+          <text y={11} className="pin-text small" textAnchor="middle">
+            {selBits === 2 ? '4→1' : '2→1'}{width > 1 ? ` ${width}b` : ''}
+          </text>
+          {def.inputs.map((p) => (
+            <text key={p.name} x={-24} y={p.y + 3} className="pin-text small" textAnchor="start">
+              {p.label ?? p.name}
+            </text>
+          ))}
+          {def.outputs.map((p) => (
+            <text key={p.name} x={24} y={p.y + 3} className="pin-text small" textAnchor="end">
+              {p.label ?? p.name}
+            </text>
+          ))}
+        </g>
+      );
+      break;
+    }
+    case 'DECODER': {
+      const bits = clampDecoderBits(inst.props?.bits);
+      const halfH = def.h / 2;
+      body = (
+        <g>
+          <rect x={-30} y={-halfH} width={60} height={def.h} rx={5} fill="var(--body)" stroke={stroke} strokeWidth={2} />
+          <text y={-3} className="comp-title" textAnchor="middle">DEC</text>
+          <text y={10} className="pin-text small" textAnchor="middle">{bits}→{1 << bits}</text>
+          {def.inputs.map((p) => (
+            <text key={p.name} x={-24} y={p.y + 3} className="pin-text small" textAnchor="start">
+              {p.label ?? p.name}
+            </text>
+          ))}
+          {def.outputs.map((p) => (
+            <text key={p.name} x={24} y={p.y + 3} className="pin-text small" textAnchor="end">
+              {p.label ?? p.name}
+            </text>
+          ))}
+        </g>
+      );
+      break;
+    }
+    case 'REG4': {
+      const qBus = sim.getPinBus(inst.id, 'Q');
+      const qHex = formatBusHex(qBus, sim.isPinConflict(inst.id, 'Q'));
+      body = (
+        <g>
+          <rect x={-35} y={-45} width={70} height={90} rx={5} fill="var(--body)" stroke={stroke} strokeWidth={2} />
+          <path d="M -35 -16 L -28 -10 L -35 -4" fill="none" stroke={stroke} strokeWidth={1.5} />
+          <text x={-28} y={-27} className="pin-text small">D</text>
+          <text x={-25} y={-7} className="pin-text small">CLK</text>
+          <text x={-28} y={13} className="pin-text small">EN</text>
+          <text x={-28} y={33} className="pin-text small">RST</text>
+          <text x={28} y={3} className="pin-text small" textAnchor="end">Q</text>
+          <text x={4} y={-10} className="comp-title" textAnchor="middle">REG4</text>
+          <text x={4} y={14} className="mono" fontSize={10} fill="#38bdf8" textAnchor="middle">{qHex}</text>
+        </g>
+      );
+      break;
+    }
+    case 'RAM': {
+      const dBus = sim.getPinBus(inst.id, 'DOUT');
+      const dHex = formatBusHex(dBus, sim.isPinConflict(inst.id, 'DOUT'));
+      body = (
+        <g>
+          <rect x={-45} y={-45} width={90} height={90} rx={5} fill="var(--body)" stroke={stroke} strokeWidth={2} />
+          <path d="M -45 24 L -38 30 L -45 36" fill="none" stroke={stroke} strokeWidth={1.5} />
+          <text x={-38} y={-27} className="pin-text small">ADDR</text>
+          <text x={-38} y={-7} className="pin-text small">DIN</text>
+          <text x={-38} y={13} className="pin-text small">WE</text>
+          <text x={-35} y={33} className="pin-text small">CLK</text>
+          <text x={38} y={3} className="pin-text small" textAnchor="end">DOUT</text>
+          <text x={6} y={-10} className="comp-title" textAnchor="middle">RAM</text>
+          <text x={6} y={4} className="pin-text small" textAnchor="middle">16×4</text>
+          <text x={6} y={20} className="mono" fontSize={10} fill="#38bdf8" textAnchor="middle">{dHex}</text>
         </g>
       );
       break;
@@ -288,11 +423,28 @@ function ComponentViewInner({ inst, sim, selected, onBodyDown, onPinDown, onNote
     <g transform={`translate(${inst.x} ${inst.y})`}>
       <g transform={`rotate(${visualRot})`}>
         {pins.map((p) => {
+          const pinWidth = p.width ?? 1;
           const v = sim.getPin(inst.id, p.name);
-          const col = signalColor(v, sim.isPinConflict(inst.id, p.name));
+          const conflict = sim.isPinConflict(inst.id, p.name);
+          const bus = pinWidth > 1 ? sim.getPinBus(inst.id, p.name) : [v];
+          const col =
+            pinWidth > 1
+              ? conflict
+                ? 'var(--sig-err)'
+                : bus.some((b) => b === 'X')
+                  ? 'var(--sig-x)'
+                  : '#38bdf8'
+              : signalColor(v, conflict);
           return (
             <g key={p.name}>
-              <line x1={p.x} y1={p.y} x2={stubEnd(inst.type, p.x < 0, p.y)} y2={p.y} stroke={col} strokeWidth={2.5} />
+              <line
+                x1={p.x}
+                y1={p.y}
+                x2={stubEnd(inst.type, p.x < 0, p.y)}
+                y2={p.y}
+                stroke={col}
+                strokeWidth={pinWidth > 1 ? 4.5 : 2.5}
+              />
               {inst.type === 'HEX' && p.label && (
                 <text x={-34} y={p.y - 4} className="pin-text small" textAnchor="middle">{p.label}</text>
               )}
@@ -304,12 +456,24 @@ function ComponentViewInner({ inst, sim, selected, onBodyDown, onPinDown, onNote
           {body}
         </g>
         {pins.map((p) => {
+          const pinWidth = p.width ?? 1;
           const v = sim.getPin(inst.id, p.name);
+          const conflict = sim.isPinConflict(inst.id, p.name);
+          const bus = pinWidth > 1 ? sim.getPinBus(inst.id, p.name) : [v];
+          const col =
+            pinWidth > 1
+              ? conflict
+                ? 'var(--sig-err)'
+                : bus.some((b) => b === 'X')
+                  ? 'var(--sig-x)'
+                  : '#38bdf8'
+              : signalColor(v, conflict);
+          const tipVal = pinWidth > 1 ? `${formatBusHex(bus, conflict)} (${pinWidth}-bit)` : String(v);
           return (
-            <circle key={p.name} cx={p.x} cy={p.y} r={4.5} className="pin"
-              fill={signalColor(v, sim.isPinConflict(inst.id, p.name))}
+            <circle key={p.name} cx={p.x} cy={p.y} r={pinWidth > 1 ? 5 : 4.5} className="pin"
+              fill={col}
               onPointerDown={(e) => onPinDown(e, inst, p.name)}>
-              <title>{p.label ?? p.name}: {String(v)}</title>
+              <title>{p.label ?? p.name}: {tipVal}</title>
             </circle>
           );
         })}

@@ -17,7 +17,19 @@ import { computeFitView, snap } from './ui/geometry';
 /** Khoá topology: chỉ dựng lại netlist khi linh kiện/dây/thuộc tính/IC đổi, không phải khi kéo. */
 function topoKey(c: ReturnType<typeof useCircuit.getState>['circuit']) {
   return JSON.stringify([
-    c.components.map((k) => [k.id, k.type, k.props?.half, k.props?.subcircuitId, k.props?.inputs]),
+    c.components.map((k) => [
+      k.id,
+      k.type,
+      k.props?.half,
+      k.props?.subcircuitId,
+      k.props?.inputs,
+      k.props?.value,
+      k.props?.mode,
+      k.props?.width,
+      k.props?.selBits,
+      k.props?.bits,
+      k.props?.useEnable,
+    ]),
     c.wires,
     c.subcircuits ?? null,
   ]);
