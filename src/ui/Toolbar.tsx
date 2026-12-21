@@ -9,7 +9,7 @@ export const sliderToTps = (s: number) =>
 export const tpsToSlider = (t: number) =>
   (100 * Math.log(t / SPEED_MIN)) / Math.log(SPEED_MAX / SPEED_MIN);
 
-export type DrawerTab = 'waveform' | 'truth';
+export type DrawerTab = 'waveform' | 'truth' | 'code';
 
 interface Props {
   running: boolean;
@@ -125,6 +125,15 @@ export function Toolbar(p: Props) {
           title="Mở/đóng Bảng chân trị tự động"
         >
           ⊞ Bảng chân trị
+        </button>
+        <button
+          type="button"
+          className={p.drawerTab === 'code' ? 'btn-toggle active' : 'btn-toggle'}
+          aria-pressed={p.drawerTab === 'code'}
+          onClick={() => p.onToggleDrawer('code')}
+          title="Mở/đóng Biểu thức Boolean & Xuất mã Verilog"
+        >
+          &lt;/&gt; Boolean &amp; Verilog
         </button>
       </div>
     </header>

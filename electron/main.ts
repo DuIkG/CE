@@ -92,6 +92,23 @@ ipcMain.handle('file:save', async (_e, args: { content: string; path: string | n
   return p;
 });
 
+ipcMain.handle(
+  'file:saveText',
+  async (
+    _e,
+    args: { content: string; defaultPath?: string; filters?: Array<{ name: string; extensions: string[] }> },
+  ) => {
+    const r = await dialog.showSaveDialog(win!, {
+      title: 'Xuất tệp',
+      defaultPath: args.defaultPath ?? 'mach.v',
+      filters: args.filters ?? [{ name: 'Verilog', extensions: ['v'] }],
+    });
+    if (r.canceled || !r.filePath) return null;
+    await fs.writeFile(r.filePath, args.content, 'utf8');
+    return r.filePath;
+  },
+);
+
 ipcMain.handle('file:open', async () => {
   const r = await dialog.showOpenDialog(win!, { title: 'Mở mạch', filters: FILTERS, properties: ['openFile'] });
   if (r.canceled || !r.filePaths[0]) return null;

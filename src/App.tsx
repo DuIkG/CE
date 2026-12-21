@@ -5,6 +5,7 @@ import { WaveformRecorder } from './engine/waveform';
 import { EXAMPLES } from './examples';
 import { useCircuit } from './store/circuitStore';
 import { Canvas, type View } from './ui/Canvas';
+import { CodeExportPanel } from './ui/CodeExportPanel';
 import { openCircuit, saveCircuit } from './ui/fileIO';
 import { Palette } from './ui/Palette';
 import { PropertiesPanel } from './ui/PropertiesPanel';
@@ -345,6 +346,15 @@ export default function App() {
                   >
                     ⊞ Bảng chân trị
                   </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={drawerTab === 'code'}
+                    className={drawerTab === 'code' ? 'drawer-tab active' : 'drawer-tab'}
+                    onClick={() => setDrawerTab('code')}
+                  >
+                    &lt;/&gt; Boolean &amp; Verilog
+                  </button>
                 </div>
                 <button
                   type="button"
@@ -365,8 +375,10 @@ export default function App() {
                     onClear={handleClearWaveforms}
                     onRefresh={handleRefreshFrame}
                   />
-                ) : (
+                ) : drawerTab === 'truth' ? (
                   <TruthTablePanel sim={sim} frame={frame} />
+                ) : (
+                  <CodeExportPanel />
                 )}
               </div>
             </section>

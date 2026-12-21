@@ -14,6 +14,23 @@ export async function saveCircuit(c: Circuit, path: string | null, saveAs = fals
   return 'mach.logic.json';
 }
 
+export async function saveTextFile(
+  text: string,
+  defaultName: string,
+  filters?: Array<{ name: string; extensions: string[] }>,
+): Promise<string | null> {
+  if (window.logiclab?.saveText) {
+    return window.logiclab.saveText(text, defaultName, filters);
+  }
+  const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = defaultName;
+  a.click();
+  URL.revokeObjectURL(a.href);
+  return defaultName;
+}
+
 export async function openCircuit(): Promise<{ circuit: Circuit; path: string | null } | null> {
   if (window.logiclab) {
     const r = await window.logiclab.open();

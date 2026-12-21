@@ -3,6 +3,11 @@ import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 contextBridge.exposeInMainWorld('logiclab', {
   save: (content: string, path: string | null, saveAs: boolean) =>
     ipcRenderer.invoke('file:save', { content, path, saveAs }),
+  saveText: (
+    content: string,
+    defaultPath?: string,
+    filters?: Array<{ name: string; extensions: string[] }>,
+  ) => ipcRenderer.invoke('file:saveText', { content, defaultPath, filters }),
   open: () => ipcRenderer.invoke('file:open'),
   onMenu: (cb: (action: string) => void) => {
     const h = (_e: IpcRendererEvent, action: string) => cb(action);
