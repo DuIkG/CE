@@ -1,4 +1,5 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, type MenuItemConstructorOptions } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, shell, type MenuItemConstructorOptions } from 'electron';
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
@@ -114,6 +115,58 @@ ipcMain.handle('file:open', async () => {
   if (r.canceled || !r.filePaths[0]) return null;
   const p = r.filePaths[0];
   return { path: p, content: await fs.readFile(p, 'utf8') };
+});
+
+function resolveContentDir(): string {
+  const devDir = path.resolve(__dirname, '../content');
+  if (fsSync.existsSync(devDir)) return devDir;
+  if (process.resourcesPath) {
+    const resDir = path.join(process.resourcesPath, 'content');
+    if (fsSync.existsSync(resDir)) return resDir;
+  }
+  return devDir;
+}
+
+async function readDirFiles(
+  dir: string,
+  ext: string,
+): Promise<Array<{ fileName: string; content: string }>> {
+  try {
+    const entries = await fs.readdir(dir, { withFileTypes: true });
+    const files = entries
+      .filter((e) => e.isFile() && e.name.toLowerCase().endsWith(ext))
+      .map((e) => e.name)
+      .sort();
+    const out: Array<{ fileName: string; content: string }> = [];
+    for (const fileName of files) {
+      try {
+        const content = await fs.readFile(path.join(dir, fileName), 'utf8');
+        out.push({ fileName, content });
+      } catch {
+        // Bỏ qua tệp không đọc được
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+ipcMain.handle('content:load', async () => {
+  const contentDir = resolveContentDir();
+  const [courses, problems] = await Promise.all([
+    readDirFiles(path.join(contentDir, 'courses'), '.md'),
+    readDirFiles(path.join(contentDir, 'problems'), '.json'),
+  ]);
+  return { contentDir, courses, problems };
+});
+
+ipcMain.handle('content:openDir', async () => {
+  const contentDir = resolveContentDir();
+  await fs.mkdir(path.join(contentDir, 'courses'), { recursive: true });
+  await fs.mkdir(path.join(contentDir, 'problems'), { recursive: true });
+  await shell.openPath(contentDir);
+  return contentDir;
 });
 
 ipcMain.on('set-title', (_e, title: string) => win?.setTitle(title));

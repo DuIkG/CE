@@ -574,8 +574,13 @@ export function extractBooleanExpressions(
     let res: ExprNode[] = [{ kind: 'unknown', label: 'X' }];
 
     if (inst.type === 'SWITCH' || inst.type === 'BUTTON') {
-      const name = compIdToVar.get(inst.id) ?? inst.props?.label?.trim() ?? inst.id;
-      res = [{ kind: 'var', name }];
+      const varName = compIdToVar.get(inst.id);
+      if (varName !== undefined) {
+        res = [{ kind: 'var', name: varName }];
+      } else {
+        const val: 0 | 1 = inst.type === 'SWITCH' && inst.props?.on ? 1 : 0;
+        res = [{ kind: 'const', val }];
+      }
     } else if (inst.type === 'CONST') {
       res = [{ kind: 'const', val: inst.props?.value === 1 ? 1 : 0 }];
     } else if (inst.type === 'NOT') {

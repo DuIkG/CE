@@ -198,7 +198,10 @@ function emitCircuitModule(
   }
 
   // Cấp tên wire cho các đầu ra của linh kiện (trừ đầu vào chính là input port)
-  const driversByRoot = new Map<string, Array<{ compId: string; pin: string; netName: string; isConst: boolean }>>();
+  const driversByRoot = new Map<
+    string,
+    Array<{ compId: string; pin: string; netName: string; isConst: boolean; width: number }>
+  >();
 
   for (const inst of circuit.components) {
     if (inst.type === 'NOTE') continue;
@@ -209,7 +212,13 @@ function emitCircuitModule(
       outputPinNetName.set(k, inputPort.name);
       const r = find(k);
       const list = driversByRoot.get(r) ?? [];
-      list.push({ compId: inst.id, pin: 'out0', netName: inputPort.name, isConst: false });
+      list.push({
+        compId: inst.id,
+        pin: 'out0',
+        netName: inputPort.name,
+        isConst: false,
+        width: inputPort.width,
+      });
       driversByRoot.set(r, list);
       continue;
     }
@@ -222,7 +231,7 @@ function emitCircuitModule(
       declLines.push(`wire ${netName} = 1'b0; // Nguồn nội bộ chưa gắn cổng`);
       const r = find(k);
       const list = driversByRoot.get(r) ?? [];
-      list.push({ compId: inst.id, pin: 'out0', netName, isConst: true });
+      list.push({ compId: inst.id, pin: 'out0', netName, isConst: true, width: 1 });
       driversByRoot.set(r, list);
       continue;
     }
@@ -238,7 +247,7 @@ function emitCircuitModule(
       if (isConst) constDriverKeys.add(k);
       const r = find(k);
       const list = driversByRoot.get(r) ?? [];
-      list.push({ compId: inst.id, pin: op.name, netName, isConst });
+      list.push({ compId: inst.id, pin: op.name, netName, isConst, width: w });
       driversByRoot.set(r, list);
     }
   }
@@ -247,18 +256,18 @@ function emitCircuitModule(
     compId: string,
     pinName: string,
     width: number,
-  ): { expr: string; isClockValid: boolean } => {
+  ): { expr: string; isClockValid: boolean; hasDriver: boolean; driverWidth: number } => {
     const k = pinKey(compId, pinName);
     const r = parent.has(k) ? find(k) : undefined;
     const drivers = r ? driversByRoot.get(r) ?? [] : [];
     if (drivers.length === 0) {
-      return { expr: zeroLiteral(width), isClockValid: false };
+      return { expr: zeroLiteral(width), isClockValid: false, hasDriver: false, driverWidth: 0 };
     }
     if (drivers.length > 1) {
       bodyLines.push(`// Cảnh báo: Chân ${compId}.${pinName} có nhiều nguồn lái, dùng nguồn đầu tiên.`);
     }
     const d = drivers[0];
-    return { expr: d.netName, isClockValid: !d.isConst };
+    return { expr: d.netName, isClockValid: !d.isConst, hasDriver: true, driverWidth: d.width };
   };
 
   // Sinh logic cho từng linh kiện
@@ -306,10 +315,22 @@ function emitCircuitModule(
       const mode = inst.props?.mode === 'merge' ? 'merge' : 'split';
       const w = clampSplitterWidth(inst.props?.width);
       if (mode === 'split') {
-        const inBus = getDriverForInput(inst.id, 'in0', w).expr;
-        for (let i = 0; i < w; i++) {
-          const outNet = outputPinNetName.get(pinKey(inst.id, `out${i}`))!;
-          bodyLines.push(`assign ${outNet} = ${inBus}[${i}];`);
+        const inInfo = getDriverForInput(inst.id, 'in0', w);
+        if (inInfo.hasDriver && inInfo.driverWidth === w) {
+          for (let i = 0; i < w; i++) {
+            const outNet = outputPinNetName.get(pinKey(inst.id, `out${i}`))!;
+            bodyLines.push(`assign ${outNet} = ${inInfo.expr}[${i}];`);
+          }
+        } else {
+          if (inInfo.hasDriver && inInfo.driverWidth !== w) {
+            bodyLines.push(
+              `// Cảnh báo: SPLITTER ${inst.id} lệch độ rộng bus (${inInfo.driverWidth}-bit vs ${w}-bit).`,
+            );
+          }
+          for (let i = 0; i < w; i++) {
+            const outNet = outputPinNetName.get(pinKey(inst.id, `out${i}`))!;
+            bodyLines.push(`assign ${outNet} = 1'b0;`);
+          }
         }
       } else {
         const outNet = outputPinNetName.get(pinKey(inst.id, 'out0'))!;

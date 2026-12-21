@@ -6,6 +6,9 @@ files:
   - dist/**
   - dist-electron/**
   - package.json
+extraResources:
+  - from: content
+    to: content
 linux:
   target: AppImage
   category: Education

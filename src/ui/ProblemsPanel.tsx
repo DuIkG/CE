@@ -11,6 +11,8 @@ interface ProblemsPanelProps {
   onGrade: () => void;
   onResetProblem: () => void;
   onExitProblem: () => void;
+  onReloadContent?: () => void;
+  onOpenContentDir?: () => void;
 }
 
 const DIFF_LABEL: Record<ProblemDifficulty, string> = {
@@ -28,13 +30,39 @@ export function ProblemsPanel({
   onGrade,
   onResetProblem,
   onExitProblem,
+  onReloadContent,
+  onOpenContentDir,
 }: ProblemsPanelProps) {
   const [showHints, setShowHints] = useState(false);
 
   if (!activeProblem) {
     return (
       <div className="sidebar-pane">
-        <h3>Danh sách bài tập</h3>
+        <div className="problem-list-header">
+          <h3 style={{ margin: 0 }}>Danh sách bài tập</h3>
+          <div className="problem-list-tools">
+            {onReloadContent && (
+              <button
+                type="button"
+                className="watch-btn compact"
+                onClick={onReloadContent}
+                title="Tải lại bài tập từ thư mục content/"
+              >
+                ↻ Tải lại
+              </button>
+            )}
+            {onOpenContentDir && typeof window !== 'undefined' && window.logiclab?.openContentDir && (
+              <button
+                type="button"
+                className="watch-btn compact"
+                onClick={onOpenContentDir}
+                title="Mở thư mục content/"
+              >
+                📂
+              </button>
+            )}
+          </div>
+        </div>
         {problems.length === 0 ? (
           <p className="muted">Chưa có bài tập nào.</p>
         ) : (

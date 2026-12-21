@@ -9,6 +9,8 @@ contextBridge.exposeInMainWorld('logiclab', {
     filters?: Array<{ name: string; extensions: string[] }>,
   ) => ipcRenderer.invoke('file:saveText', { content, defaultPath, filters }),
   open: () => ipcRenderer.invoke('file:open'),
+  loadContent: () => ipcRenderer.invoke('content:load'),
+  openContentDir: () => ipcRenderer.invoke('content:openDir'),
   onMenu: (cb: (action: string) => void) => {
     const h = (_e: IpcRendererEvent, action: string) => cb(action);
     ipcRenderer.on('menu', h);

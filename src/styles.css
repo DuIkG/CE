@@ -1019,3 +1019,149 @@ table.pins td { padding: 3px 0; border-top: 1px solid var(--border); vertical-al
   font-size: 11px;
   color: #f4a3b0;
 }
+.problem-list-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 4px 0 10px;
+}
+.problem-list-tools {
+  display: flex;
+  gap: 4px;
+}
+
+/* ---------- Courses & Markdown Reader ---------- */
+.right-sidebar {
+  width: 300px;
+}
+.courses-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.courses-toolbar button {
+  padding: 5px 8px;
+  font-size: 12px;
+  text-align: left;
+}
+.courses-pane select {
+  background: #151821;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 5px 8px;
+  width: 100%;
+}
+.course-reader {
+  margin-top: 6px;
+}
+.course-header {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 8px;
+  margin-bottom: 10px;
+}
+.course-meta {
+  font-size: 11px;
+}
+.course-title {
+  margin: 3px 0 4px;
+  font-size: 14px;
+  line-height: 1.35;
+}
+.course-summary {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.course-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.course-actions button {
+  padding: 5px 9px;
+  font-size: 12px;
+}
+.md-view {
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: #d2d7e3;
+}
+.md-h1 {
+  font-size: 15px;
+  margin: 12px 0 6px;
+  color: var(--text);
+}
+.md-h2 {
+  font-size: 13.5px;
+  margin: 12px 0 6px;
+  color: #7ec8ff;
+}
+.md-h3 {
+  font-size: 12.5px;
+  margin: 10px 0 4px;
+  color: var(--accent);
+}
+.md-p {
+  margin: 6px 0;
+}
+.md-inline-code {
+  background: #151821;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 1px 4px;
+  font-size: 11.5px;
+  color: #ffd166;
+}
+.md-pre {
+  background: #10131a;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 10px;
+  overflow-x: auto;
+  font-size: 11px;
+  line-height: 1.45;
+  margin: 8px 0;
+}
+.md-quote {
+  margin: 8px 0;
+  padding: 6px 10px;
+  border-left: 3px solid var(--accent);
+  background: rgba(255, 176, 32, 0.08);
+  border-radius: 0 6px 6px 0;
+}
+.md-quote-line {
+  margin: 2px 0;
+}
+.md-list {
+  margin: 6px 0;
+  padding-left: 18px;
+}
+.md-list li {
+  margin: 3px 0;
+}
+.md-table-wrap {
+  overflow-x: auto;
+  margin: 8px 0;
+}
+.md-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+}
+.md-table th,
+.md-table td {
+  border: 1px solid var(--border);
+  padding: 4px 6px;
+  text-align: center;
+}
+.md-table th {
+  background: var(--panel-2);
+  color: #7ec8ff;
+}
+.md-link {
+  color: #38bdf8;
+  text-decoration: underline;
+}

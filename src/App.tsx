@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { DEFAULT_COURSES } from './content/defaultCourses';
 import { DEFAULT_PROBLEMS } from './content/defaultProblems';
+import type { CourseLesson } from './engine/courses';
 import {
   countCircuitGates,
   gradeProblem,
@@ -13,7 +15,13 @@ import { EXAMPLES } from './examples';
 import { useCircuit } from './store/circuitStore';
 import { Canvas, type View } from './ui/Canvas';
 import { CodeExportPanel } from './ui/CodeExportPanel';
-import { openCircuit, saveCircuit } from './ui/fileIO';
+import { CoursesPanel } from './ui/CoursesPanel';
+import {
+  loadExternalContent,
+  openCircuit,
+  openContentDirectory,
+  saveCircuit,
+} from './ui/fileIO';
 import { Palette } from './ui/Palette';
 import { ProblemsPanel } from './ui/ProblemsPanel';
 import { PropertiesPanel } from './ui/PropertiesPanel';
@@ -23,7 +31,7 @@ import { TruthTablePanel } from './ui/TruthTablePanel';
 import { WaveformPanel } from './ui/WaveformPanel';
 import { computeFitView, snap } from './ui/geometry';
 
-type SidebarTab = 'props' | 'problems';
+type SidebarTab = 'props' | 'problems' | 'courses';
 
 /** Khoá topology: chỉ dựng lại netlist khi linh kiện/dây/thuộc tính/IC đổi, không phải khi kéo. */
 function topoKey(c: ReturnType<typeof useCircuit.getState>['circuit']) {
@@ -61,9 +69,11 @@ export default function App() {
   const [drawerTab, setDrawerTab] = useState<DrawerTab | null>(null);
   const [icDialogOpen, setIcDialogOpen] = useState(false);
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('props');
-  const [problems] = useState<ProblemDef[]>(() =>
+  const [courses, setCourses] = useState<CourseLesson[]>(() => DEFAULT_COURSES);
+  const [problems, setProblems] = useState<ProblemDef[]>(() =>
     [...DEFAULT_PROBLEMS].sort((a, b) => a.order - b.order),
   );
+  const [contentDir, setContentDir] = useState<string | null>(null);
   const [activeProblem, setActiveProblem] = useState<ProblemDef | null>(null);
   const [gradeResult, setGradeResult] = useState<ProblemGradeResult | null>(null);
 
@@ -237,6 +247,41 @@ export default function App() {
     setGradeResult(null);
   }, []);
 
+  const refreshExternalContent = useCallback(async (showToast = false) => {
+    const res = await loadExternalContent();
+    setCourses(res.courses);
+    setProblems(res.problems);
+    setContentDir(res.contentDir);
+    if (showToast) {
+      if (res.warnings.length > 0) {
+        flash(`Đã tải (${res.courses.length} bài học, ${res.problems.length} bài tập) · ${res.warnings.length} cảnh báo`);
+      } else {
+        flash(`Đã tải ${res.courses.length} bài học và ${res.problems.length} bài tập`);
+      }
+    }
+  }, [flash]);
+
+  useEffect(() => {
+    void refreshExternalContent(false);
+  }, [refreshExternalContent]);
+
+  const handleOpenContentDir = useCallback(async () => {
+    const dir = await openContentDirectory();
+    if (dir) setContentDir(dir);
+  }, []);
+
+  const handleOpenProblemById = useCallback(
+    (problemId: string) => {
+      const found = problems.find((p) => p.id === problemId);
+      if (!found) {
+        flash(`Không tìm thấy bài tập "${problemId}"`);
+        return;
+      }
+      handleStartProblem(found);
+    },
+    [problems, handleStartProblem, flash],
+  );
+
   const gateCount = useMemo(() => countCircuitGates(circuit), [circuit]);
 
   const addAtCenter = useCallback((type: CompType, subcircuitId?: string) => {
@@ -409,6 +454,7 @@ export default function App() {
               setView={setView}
               spaceHeldRef={spaceHeldRef}
               pannedDuringSpaceRef={pannedDuringSpaceRef}
+              onNoteEdit={() => setSidebarTab('props')}
             />
             <div className="zoom-badge mono">{Math.round(view.k * 100)}%</div>
             {toast && <div className="toast">{toast}</div>}
@@ -493,11 +539,20 @@ export default function App() {
             >
               Bài tập
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={sidebarTab === 'courses'}
+              className={sidebarTab === 'courses' ? 'sidebar-tab active' : 'sidebar-tab'}
+              onClick={() => setSidebarTab('courses')}
+            >
+              Khóa học
+            </button>
           </div>
           <div className="sidebar-content">
             {sidebarTab === 'props' ? (
               <PropertiesPanel sim={sim} tps={tps} />
-            ) : (
+            ) : sidebarTab === 'problems' ? (
               <ProblemsPanel
                 problems={problems}
                 activeProblem={activeProblem}
@@ -507,6 +562,17 @@ export default function App() {
                 onGrade={handleGradeProblem}
                 onResetProblem={handleResetProblem}
                 onExitProblem={handleExitProblem}
+                onReloadContent={() => void refreshExternalContent(true)}
+                onOpenContentDir={() => void handleOpenContentDir()}
+              />
+            ) : (
+              <CoursesPanel
+                courses={courses}
+                contentDir={contentDir}
+                onOpenExample={doExample}
+                onOpenProblem={handleOpenProblemById}
+                onReloadContent={() => void refreshExternalContent(true)}
+                onOpenContentDir={() => void handleOpenContentDir()}
               />
             )}
           </div>
