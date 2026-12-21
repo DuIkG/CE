@@ -25,12 +25,26 @@ interface Props {
   onSave: () => void;
   onExample: (key: string) => void;
   onOpenIcDialog: () => void;
+  onFitView: () => void;
   drawerTab: DrawerTab | null;
   onToggleDrawer: (tab: DrawerTab) => void;
 }
 
 export function Toolbar(p: Props) {
-  const { past, future, selected, undo, redo, rotateSelected, deleteSelected } = useCircuit();
+  const {
+    past,
+    future,
+    selectedCompIds,
+    selectedWireIds,
+    wireStyle,
+    setWireStyle,
+    undo,
+    redo,
+    rotateSelected,
+    deleteSelected,
+  } = useCircuit();
+  const hasSelectedComps = selectedCompIds.length > 0;
+  const hasAnySelection = selectedCompIds.length > 0 || selectedWireIds.length > 0;
   const simErrors = p.simErrors ?? [];
   return (
     <header className="toolbar">
@@ -50,8 +64,18 @@ export function Toolbar(p: Props) {
       <div className="group">
         <button type="button" onClick={undo} disabled={!past.length} title="Hoàn tác (Ctrl+Z)">↶</button>
         <button type="button" onClick={redo} disabled={!future.length} title="Làm lại (Ctrl+Y)">↷</button>
-        <button type="button" onClick={rotateSelected} disabled={selected?.kind !== 'comp'} title="Xoay (R)">↻ Xoay</button>
-        <button type="button" onClick={deleteSelected} disabled={!selected} title="Xoá (Delete)">✕ Xoá</button>
+        <button type="button" onClick={rotateSelected} disabled={!hasSelectedComps} title="Xoay (R)">↻ Xoay</button>
+        <button type="button" onClick={deleteSelected} disabled={!hasAnySelection} title="Xoá (Delete)">✕ Xoá</button>
+        <button
+          type="button"
+          onClick={() => setWireStyle(wireStyle === 'orthogonal' ? 'bezier' : 'orthogonal')}
+          title="Chuyển kiểu nối dây (Vuông góc / Đường cong)"
+        >
+          {wireStyle === 'orthogonal' ? '⬐ Dây vuông' : '∿ Dây cong'}
+        </button>
+        <button type="button" onClick={p.onFitView} title="Căn vừa toàn bộ mạch (F)">
+          ⛶ Căn vừa
+        </button>
       </div>
       <div className="group sim-controls">
         <button type="button" className={p.running ? 'primary' : 'primary paused'} onClick={() => p.setRunning(!p.running)} title="Chạy/Dừng (Space)">

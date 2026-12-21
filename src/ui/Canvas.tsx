@@ -4,11 +4,32 @@ import type { Simulator } from '../engine/simulator';
 import type { CompInstance, CompType, PinRef } from '../engine/types';
 import { useCircuit } from '../store/circuitStore';
 import { ComponentView } from './ComponentView';
-import { findPinDef, nearestPin, pinWorld, signalColor, snap, wirePath } from './geometry';
+import {
+  compBounds,
+  findPinDef,
+  nearestPin,
+  pinWorld,
+  rectsIntersect,
+  signalColor,
+  snap,
+  wirePath,
+} from './geometry';
 
 type Drag =
-  | { kind: 'pan'; sx: number; sy: number; vx: number; vy: number }
-  | { kind: 'move'; id: string; type: CompType; ox: number; oy: number; sx: number; sy: number; moved: boolean }
+  | { kind: 'pan'; sx: number; sy: number; vx: number; vy: number; fromSpace: boolean }
+  | { kind: 'marquee'; sx: number; sy: number; wx: number; wy: number; shift: boolean }
+  | {
+      kind: 'move';
+      leadId: string;
+      leadType: CompType;
+      ids: string[];
+      initials: Map<string, { x: number; y: number }>;
+      wx0: number;
+      wy0: number;
+      sx: number;
+      sy: number;
+      moved: boolean;
+    }
   | { kind: 'wire'; from: PinRef };
 
 export interface View {
@@ -20,18 +41,48 @@ export interface View {
 export const PALETTE_MIME = 'application/x-logiclab-comp';
 export const SUBCIRCUIT_MIME = 'application/x-logiclab-subcircuit';
 
-export function Canvas({ sim, frame, view, setView }: {
+export function Canvas({
+  sim,
+  frame,
+  view,
+  setView,
+  spaceHeldRef: externalSpaceHeldRef,
+  pannedDuringSpaceRef: externalPannedDuringSpaceRef,
+  onNoteEdit,
+}: {
   sim: Simulator;
   frame: number;
   view: View;
   setView: React.Dispatch<React.SetStateAction<View>>;
+  spaceHeldRef?: React.MutableRefObject<boolean>;
+  pannedDuringSpaceRef?: React.MutableRefObject<boolean>;
+  onNoteEdit?: (inst: CompInstance) => void;
 }) {
   const svgRef = useRef<SVGSVGElement>(null);
   const drag = useRef<Drag | null>(null);
+  const localSpaceHeldRef = useRef(false);
+  const localPannedDuringSpaceRef = useRef(false);
+  const spaceHeldRef = externalSpaceHeldRef ?? localSpaceHeldRef;
+  const pannedDuringSpaceRef = externalPannedDuringSpaceRef ?? localPannedDuringSpaceRef;
+
   const [temp, setTemp] = useState<{ from: PinRef; x: number; y: number } | null>(null);
+  const [marquee, setMarquee] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+
   const circuit = useCircuit((s) => s.circuit);
-  const selected = useCircuit((s) => s.selected);
-  const { select, snapshot, moveComponent, addWire, addComponent, addSubcircuitInstance } = useCircuit.getState();
+  const selectedCompIds = useCircuit((s) => s.selectedCompIds);
+  const selectedWireIds = useCircuit((s) => s.selectedWireIds);
+  const wireStyle = useCircuit((s) => s.wireStyle);
+  const {
+    select,
+    selectMany,
+    toggleSelectComp,
+    toggleSelectWire,
+    snapshot,
+    moveComponents,
+    addWire,
+    addComponent,
+    addSubcircuitInstance,
+  } = useCircuit.getState();
 
   const viewRef = useRef(view);
   viewRef.current = view;
@@ -61,40 +112,114 @@ export function Canvas({ sim, frame, view, setView }: {
 
   const capture = (e: React.PointerEvent) => svgRef.current?.setPointerCapture(e.pointerId);
 
-  const onBackgroundDown = (e: React.PointerEvent) => {
-    if (e.button !== 0 && e.button !== 1) return;
-    select(null);
+  const isPanTrigger = (e: React.PointerEvent) =>
+    e.button === 1 || e.button === 2 || (e.button === 0 && spaceHeldRef.current);
+
+  const startPan = (e: React.PointerEvent) => {
+    const fromSpace = spaceHeldRef.current && e.button === 0;
+    if (fromSpace) pannedDuringSpaceRef.current = true;
     capture(e);
-    drag.current = { kind: 'pan', sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y };
+    const v = viewRef.current;
+    drag.current = { kind: 'pan', sx: e.clientX, sy: e.clientY, vx: v.x, vy: v.y, fromSpace };
+  };
+
+  const onSvgPointerDown = (e: React.PointerEvent) => {
+    if (isPanTrigger(e)) {
+      startPan(e);
+    }
+  };
+
+  const onBackgroundDown = (e: React.PointerEvent) => {
+    if (isPanTrigger(e)) return;
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    if (!e.shiftKey) select(null);
+    capture(e);
+    const w = toWorld(e.clientX, e.clientY);
+    drag.current = { kind: 'marquee', sx: e.clientX, sy: e.clientY, wx: w.x, wy: w.y, shift: e.shiftKey };
+    setMarquee({ x: w.x, y: w.y, w: 0, h: 0 });
   };
 
   const onBodyDown = useCallback((e: React.PointerEvent, inst: CompInstance) => {
+    if (e.button === 1 || e.button === 2 || spaceHeldRef.current) return;
     if (e.button !== 0) return;
     e.stopPropagation();
+
+    if (e.shiftKey) {
+      toggleSelectComp(inst.id);
+      return;
+    }
+
+    const state = useCircuit.getState();
+    const alreadySelected = state.selectedCompIds.includes(inst.id);
+    if (!alreadySelected) {
+      select({ kind: 'comp', id: inst.id });
+    }
+
+    const activeIds = alreadySelected ? state.selectedCompIds : [inst.id];
+    const compMap = new Map(state.circuit.components.map((c) => [c.id, c]));
+    const initials = new Map<string, { x: number; y: number }>();
+    for (const cid of activeIds) {
+      const comp = compMap.get(cid);
+      if (comp) initials.set(cid, { x: comp.x, y: comp.y });
+    }
+
+    if (inst.type === 'BUTTON' && activeIds.length === 1) {
+      sim.setButton(inst.id, true);
+    }
+
     capture(e);
-    select({ kind: 'comp', id: inst.id });
-    if (inst.type === 'BUTTON') sim.setButton(inst.id, true);
     const w = toWorld(e.clientX, e.clientY);
     drag.current = {
-      kind: 'move', id: inst.id, type: inst.type,
-      ox: inst.x - w.x, oy: inst.y - w.y, sx: e.clientX, sy: e.clientY, moved: false,
+      kind: 'move',
+      leadId: inst.id,
+      leadType: inst.type,
+      ids: activeIds,
+      initials,
+      wx0: w.x,
+      wy0: w.y,
+      sx: e.clientX,
+      sy: e.clientY,
+      moved: false,
     };
-  }, [sim, select, toWorld]);
+  }, [sim, select, toggleSelectComp, toWorld, spaceHeldRef]);
 
   const onPinDown = useCallback((e: React.PointerEvent, inst: CompInstance, pin: string) => {
+    if (e.button === 1 || e.button === 2 || spaceHeldRef.current) return;
     if (e.button !== 0) return;
     e.stopPropagation();
     capture(e);
     const w = toWorld(e.clientX, e.clientY);
     drag.current = { kind: 'wire', from: { comp: inst.id, pin } };
     setTemp({ from: { comp: inst.id, pin }, x: w.x, y: w.y });
-  }, [toWorld]);
+  }, [toWorld, spaceHeldRef]);
+
+  const onNoteDoubleClick = useCallback((inst: CompInstance) => {
+    select({ kind: 'comp', id: inst.id });
+    onNoteEdit?.(inst);
+    requestAnimationFrame(() => {
+      const ta = document.querySelector<HTMLTextAreaElement>('.note-editor-textarea');
+      if (ta) {
+        ta.focus();
+        ta.select();
+      }
+    });
+  }, [select, onNoteEdit]);
 
   const onPointerMove = (e: React.PointerEvent) => {
     const d = drag.current;
     if (!d) return;
     if (d.kind === 'pan') {
+      if (d.fromSpace) pannedDuringSpaceRef.current = true;
       setView((v) => ({ ...v, x: d.vx + e.clientX - d.sx, y: d.vy + e.clientY - d.sy }));
+    } else if (d.kind === 'marquee') {
+      const w = toWorld(e.clientX, e.clientY);
+      setMarquee({
+        x: Math.min(d.wx, w.x),
+        y: Math.min(d.wy, w.y),
+        w: Math.abs(w.x - d.wx),
+        h: Math.abs(w.y - d.wy),
+      });
     } else if (d.kind === 'move') {
       if (!d.moved && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 4) return;
       if (!d.moved) {
@@ -102,7 +227,17 @@ export function Canvas({ sim, frame, view, setView }: {
         snapshot();
       }
       const w = toWorld(e.clientX, e.clientY);
-      moveComponent(d.id, snap(w.x + d.ox), snap(w.y + d.oy));
+      const leadInit = d.initials.get(d.leadId);
+      const rawDx = w.x - d.wx0;
+      const rawDy = w.y - d.wy0;
+      const dx = leadInit ? snap(leadInit.x + rawDx) - leadInit.x : snap(rawDx);
+      const dy = leadInit ? snap(leadInit.y + rawDy) - leadInit.y : snap(rawDy);
+      const moves: Array<{ id: string; x: number; y: number }> = [];
+      for (const cid of d.ids) {
+        const init = d.initials.get(cid);
+        if (init) moves.push({ id: cid, x: snap(init.x + dx), y: snap(init.y + dy) });
+      }
+      moveComponents(moves);
     } else if (d.kind === 'wire') {
       const w = toWorld(e.clientX, e.clientY);
       setTemp((t) => (t ? { ...t, x: w.x, y: w.y } : t));
@@ -113,9 +248,36 @@ export function Canvas({ sim, frame, view, setView }: {
     const d = drag.current;
     drag.current = null;
     if (!d) return;
-    if (d.kind === 'move') {
-      if (d.type === 'BUTTON') sim.setButton(d.id, false);
-      else if (d.type === 'SWITCH' && !d.moved) sim.toggleSwitch(d.id);
+    if (d.kind === 'marquee') {
+      setMarquee(null);
+      if (Math.hypot(e.clientX - d.sx, e.clientY - d.sy) >= 4) {
+        const w = toWorld(e.clientX, e.clientY);
+        const box = {
+          x: Math.min(d.wx, w.x),
+          y: Math.min(d.wy, w.y),
+          w: Math.abs(w.x - d.wx),
+          h: Math.abs(w.y - d.wy),
+        };
+        const state = useCircuit.getState();
+        const hitCompIds = state.circuit.components
+          .filter((c) => rectsIntersect(compBounds(c, state.circuit.subcircuits), box))
+          .map((c) => c.id);
+        const hitCompSet = new Set(hitCompIds);
+        const hitWireIds = state.circuit.wires
+          .filter((wire) => hitCompSet.has(wire.a.comp) && hitCompSet.has(wire.b.comp))
+          .map((wire) => wire.id);
+        if (d.shift) {
+          selectMany(
+            [...state.selectedCompIds, ...hitCompIds],
+            [...state.selectedWireIds, ...hitWireIds],
+          );
+        } else {
+          selectMany(hitCompIds, hitWireIds);
+        }
+      }
+    } else if (d.kind === 'move') {
+      if (d.leadType === 'BUTTON' && d.ids.length === 1) sim.setButton(d.leadId, false);
+      else if (d.leadType === 'SWITCH' && !d.moved && d.ids.length === 1) sim.toggleSwitch(d.leadId);
     } else if (d.kind === 'wire') {
       const w = toWorld(e.clientX, e.clientY);
       const target = nearestPin(circuit.components, w.x, w.y, 14 / view.k + 4, circuit.subcircuits);
@@ -142,6 +304,8 @@ export function Canvas({ sim, frame, view, setView }: {
   };
 
   const byId = new Map(circuit.components.map((c) => [c.id, c]));
+  const selectedCompSet = new Set(selectedCompIds);
+  const selectedWireSet = new Set(selectedWireIds);
   const pinPos = (ref: PinRef) => {
     const inst = byId.get(ref.comp);
     if (!inst) return null;
@@ -153,9 +317,11 @@ export function Canvas({ sim, frame, view, setView }: {
     <svg
       ref={svgRef}
       className="canvas"
+      onPointerDown={onSvgPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
+      onContextMenu={(e) => e.preventDefault()}
       onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; }}
       onDrop={onDrop}
     >
@@ -180,11 +346,20 @@ export function Canvas({ sim, frame, view, setView }: {
           if (!a || !b) return null;
           const v = sim.getPin(w.a.comp, w.a.pin);
           const conflict = sim.isPinConflict(w.a.comp, w.a.pin);
-          const d = wirePath(a, b);
-          const isSel = selected?.kind === 'wire' && selected.id === w.id;
+          const d = wirePath(a, b, wireStyle);
+          const isSel = selectedWireSet.has(w.id);
           return (
-            <g key={w.id} className="wire"
-              onPointerDown={(e) => { e.stopPropagation(); select({ kind: 'wire', id: w.id }); }}>
+            <g
+              key={w.id}
+              className="wire"
+              onPointerDown={(e) => {
+                if (isPanTrigger(e)) return;
+                if (e.button !== 0) return;
+                e.stopPropagation();
+                if (e.shiftKey) toggleSelectWire(w.id);
+                else select({ kind: 'wire', id: w.id });
+              }}
+            >
               <path d={d} className="wire-hit" />
               {isSel && <path d={d} className="wire-sel" />}
               <path d={d} fill="none" stroke={signalColor(v, conflict)} strokeWidth={v === 1 ? 3.5 : 2.5} strokeLinecap="round" />
@@ -198,9 +373,10 @@ export function Canvas({ sim, frame, view, setView }: {
             inst={inst}
             sim={sim}
             frame={frame}
-            selected={selected?.kind === 'comp' && selected.id === inst.id}
+            selected={selectedCompSet.has(inst.id)}
             onBodyDown={onBodyDown}
             onPinDown={onPinDown}
+            onNoteDoubleClick={onNoteDoubleClick}
             subcircuits={circuit.subcircuits}
           />
         ))}
@@ -208,8 +384,17 @@ export function Canvas({ sim, frame, view, setView }: {
           const a = pinPos(temp.from);
           if (!a) return null;
           const b = { x: temp.x, y: temp.y, dx: -a.dx, dy: -a.dy };
-          return <path d={wirePath(a, b)} className="wire-temp" />;
+          return <path d={wirePath(a, b, wireStyle)} className="wire-temp" />;
         })()}
+        {marquee && (
+          <rect
+            x={marquee.x}
+            y={marquee.y}
+            width={marquee.w}
+            height={marquee.h}
+            className="marquee-rect"
+          />
+        )}
       </g>
       {circuit.components.length === 0 && (
         <text x="50%" y="50%" textAnchor="middle" className="empty-hint">

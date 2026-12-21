@@ -1,5 +1,9 @@
 import { memo } from 'react';
-import { resolveCompDef } from '../engine/components';
+import {
+  DEFAULT_NOTE_TEXT,
+  clampNoteFontSize,
+  resolveCompDef,
+} from '../engine/components';
 import type { Simulator } from '../engine/simulator';
 import type { CompInstance, CompType, SubcircuitDef } from '../engine/types';
 import { signalColor } from './geometry';
@@ -52,6 +56,7 @@ interface Props {
   selected: boolean;
   onBodyDown: (e: React.PointerEvent, inst: CompInstance) => void;
   onPinDown: (e: React.PointerEvent, inst: CompInstance, pin: string) => void;
+  onNoteDoubleClick?: (inst: CompInstance) => void;
   /** Tăng mỗi frame để buộc vẽ lại. */
   frame: number;
   subcircuits?: Record<string, SubcircuitDef>;
@@ -90,7 +95,7 @@ function GateShape({ type, stroke, inputCount }: { type: CompType; stroke: strin
   }
 }
 
-function ComponentViewInner({ inst, sim, selected, onBodyDown, onPinDown, subcircuits }: Props) {
+function ComponentViewInner({ inst, sim, selected, onBodyDown, onPinDown, onNoteDoubleClick, subcircuits }: Props) {
   const def = resolveCompDef(inst, subcircuits);
   const stroke = selected ? 'var(--accent)' : 'var(--stroke)';
   const state = sim.getState(inst.id);
@@ -229,16 +234,59 @@ function ComponentViewInner({ inst, sim, selected, onBodyDown, onPinDown, subcir
       );
       break;
     }
+    case 'NOTE': {
+      const rawText = inst.props?.text ?? DEFAULT_NOTE_TEXT;
+      const lines = rawText === '' ? [''] : rawText.split('\n');
+      const fontSize = clampNoteFontSize(inst.props?.fontSize);
+      const lineHeight = fontSize * 1.25;
+      const startY = -((lines.length - 1) * lineHeight) / 2 + fontSize * 0.35;
+      const noteStroke = selected ? 'var(--accent)' : 'rgba(255, 214, 102, 0.55)';
+      body = (
+        <g
+          className="note-card"
+          onDoubleClick={(e) => {
+            e.stopPropagation();
+            onNoteDoubleClick?.(inst);
+          }}
+        >
+          <rect
+            x={-def.w / 2}
+            y={-def.h / 2}
+            width={def.w}
+            height={def.h}
+            rx={6}
+            fill="rgba(255, 214, 102, 0.12)"
+            stroke={noteStroke}
+            strokeWidth={selected ? 2 : 1.5}
+            strokeDasharray="5 3"
+          />
+          {lines.map((line, i) => (
+            <text
+              key={i}
+              x={0}
+              y={startY + i * lineHeight}
+              textAnchor="middle"
+              fontSize={fontSize}
+              className="note-text"
+            >
+              {line}
+            </text>
+          ))}
+        </g>
+      );
+      break;
+    }
     default:
       body = <GateShape type={inst.type} stroke={stroke} inputCount={def.inputs.length} />;
   }
 
   // Nhãn chân của gate/hex.
   const pins = [...def.inputs, ...def.outputs];
+  const visualRot = inst.type === 'NOTE' ? 0 : inst.rot;
 
   return (
     <g transform={`translate(${inst.x} ${inst.y})`}>
-      <g transform={`rotate(${inst.rot})`}>
+      <g transform={`rotate(${visualRot})`}>
         {pins.map((p) => {
           const v = sim.getPin(inst.id, p.name);
           const col = signalColor(v, sim.isPinConflict(inst.id, p.name));

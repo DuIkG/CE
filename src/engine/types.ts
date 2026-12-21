@@ -15,6 +15,7 @@ export type CompType =
   | 'DFF'
   | 'LED'
   | 'HEX'
+  | 'NOTE'
   | 'SUBCIRCUIT';
 
 export type Rotation = 0 | 90 | 180 | 270;
@@ -30,6 +31,10 @@ export interface CompProps {
   subcircuitId?: string;
   /** Số chân đầu vào cho cổng logic nhiều đầu vào (AND/OR/NAND/NOR/XOR/XNOR): 2..8, mặc định 2. */
   inputs?: number;
+  /** Nội dung văn bản cho ghi chú (`NOTE`). */
+  text?: string;
+  /** Cỡ chữ cho ghi chú (`NOTE`): 10..28, mặc định 13. */
+  fontSize?: number;
 }
 
 export interface CompInstance {

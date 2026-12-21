@@ -26,7 +26,7 @@ html, body, #root { margin: 0; height: 100%; overflow: hidden; }
 .mono { font-family: 'JetBrains Mono', 'Fira Code', ui-monospace, monospace; }
 .muted { color: var(--muted); }
 
-button, select, input {
+button, select, input, textarea {
   font: inherit;
   color: var(--text);
 }
@@ -109,6 +109,7 @@ button.primary.paused { background: #2a4a8a; border-color: #3a62b0; }
 .cat-gate { color: #7ec8ff; }
 .cat-seq { color: #c792ea; }
 .cat-output { color: var(--led-on); }
+.cat-util { color: #ffd666; }
 .palette-item .pname {
   font-size: 11px;
   color: var(--muted);
@@ -162,6 +163,20 @@ button.primary.paused { background: #2a4a8a; border-color: #3a62b0; }
 }
 @keyframes flow { to { stroke-dashoffset: -16; } }
 .wire-temp { fill: none; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 6 4; pointer-events: none; }
+.marquee-rect {
+  fill: rgba(255, 176, 32, 0.12);
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+  pointer-events: none;
+}
+.note-card { cursor: move; }
+.note-text {
+  fill: #ffe8a3;
+  font-family: inherit;
+  pointer-events: none;
+  user-select: none;
+}
 .empty-hint { fill: var(--muted); font-size: 15px; pointer-events: none; }
 .zoom-badge {
   position: absolute; right: 10px; bottom: 10px; background: var(--panel); border: 1px solid var(--border);
@@ -185,8 +200,12 @@ button.primary.paused { background: #2a4a8a; border-color: #3a62b0; }
 }
 .props h3:first-child { margin-top: 4px; }
 .props .field { display: flex; flex-direction: column; gap: 4px; margin: 10px 0; }
-.props input:not([type]), .props input[type='text'] {
+.props input:not([type]), .props input[type='text'], .props textarea {
   background: #151821; border: 1px solid var(--border); border-radius: 5px; padding: 5px 8px;
+}
+.props textarea {
+  resize: vertical;
+  line-height: 1.4;
 }
 .props input[type='range'] { accent-color: var(--accent); }
 .props .row { display: flex; gap: 6px; margin-top: 12px; flex-wrap: wrap; }

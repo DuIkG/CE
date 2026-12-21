@@ -7,7 +7,7 @@ import { PALETTE_MIME, SUBCIRCUIT_MIME } from './Canvas';
 const ICONS: Record<string, string> = {
   SWITCH: '⏻', BUTTON: '◉', CLOCK: '⎍',
   AND: '&', OR: '≥1', NOT: '¬', NAND: '⊼', NOR: '⊽', XOR: '⊕', XNOR: '⊙',
-  DFF: 'D', LED: '●', HEX: '8',
+  DFF: 'D', LED: '●', HEX: '8', NOTE: '📝',
 };
 
 export function Palette({ onAdd }: { onAdd: (type: CompType, subcircuitId?: string) => void }) {

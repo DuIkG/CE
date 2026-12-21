@@ -1,9 +1,13 @@
 import {
   DEFAULT_CLOCK_HALF,
   DEFAULT_GATE_INPUTS,
+  DEFAULT_NOTE_TEXT,
   MAX_GATE_INPUTS,
+  MAX_NOTE_FONT_SIZE,
   MIN_GATE_INPUTS,
+  MIN_NOTE_FONT_SIZE,
   clampGateInputs,
+  clampNoteFontSize,
   isMultiInputGate,
   resolveCompDef,
 } from '../engine/components';
@@ -23,10 +27,13 @@ export function PropertiesPanel({ sim, tps }: { sim: Simulator; tps: number }) {
   const {
     circuit,
     selected,
+    selectedCompIds,
+    selectedWireIds,
     waveformChannels,
     updateProps,
     rotateSelected,
     deleteSelected,
+    copySelected,
     addWaveformChannel,
     removeWaveformChannel,
   } = useCircuit();
@@ -42,6 +49,30 @@ export function PropertiesPanel({ sim, tps }: { sim: Simulator; tps: number }) {
     }
   };
 
+  if (!selected && (selectedCompIds.length > 0 || selectedWireIds.length > 0)) {
+    return (
+      <aside className="props">
+        <h3>Đã chọn nhiều mục</h3>
+        <p className="muted">
+          {selectedCompIds.length} linh kiện · {selectedWireIds.length} dây nối
+        </p>
+        <div className="row">
+          {selectedCompIds.length > 0 && (
+            <>
+              <button type="button" onClick={rotateSelected}>↻ Xoay tất cả</button>
+              <button type="button" onClick={copySelected}>⧉ Sao chép</button>
+            </>
+          )}
+          <button type="button" onClick={deleteSelected}>✕ Xoá tất cả</button>
+        </div>
+        <p className="muted" style={{ fontSize: 11, marginTop: 12 }}>
+          Kéo một linh kiện đang chọn để di chuyển cả nhóm, hoặc dùng{' '}
+          <kbd>Ctrl</kbd>+<kbd>C</kbd>/<kbd>V</kbd>.
+        </p>
+      </aside>
+    );
+  }
+
   if (!selected) {
     return (
       <aside className="props">
@@ -49,11 +80,12 @@ export function PropertiesPanel({ sim, tps }: { sim: Simulator; tps: number }) {
         <ul className="help">
           <li><b>Kéo</b> linh kiện từ bảng trái vào canvas</li>
           <li><b>Kéo từ chân này sang chân kia</b> để nối dây</li>
+          <li><b>Kéo trên nền</b> để quét chọn nhiều · <kbd>Shift</kbd>+nhấp để chọn thêm</li>
+          <li><b>Chuột giữa / phải</b> hoặc <kbd>Space</kbd>+kéo để di chuyển vùng nhìn</li>
           <li><b>Nhấp</b> công tắc để bật/tắt, <b>giữ</b> nút nhấn</li>
-          <li><kbd>R</kbd> xoay · <kbd>Del</kbd> xoá</li>
-          <li><kbd>Ctrl</kbd>+<kbd>Z</kbd>/<kbd>Y</kbd> hoàn tác/làm lại</li>
-          <li><kbd>Space</kbd> chạy/dừng · <kbd>.</kbd> bước</li>
-          <li>Lăn chuột để zoom, kéo nền để di chuyển</li>
+          <li><kbd>R</kbd> xoay · <kbd>Del</kbd> xoá · <kbd>F</kbd> căn vừa</li>
+          <li><kbd>Ctrl</kbd>+<kbd>C</kbd>/<kbd>V</kbd> sao chép/dán · <kbd>Ctrl</kbd>+<kbd>Z</kbd>/<kbd>Y</kbd> hoàn tác</li>
+          <li><kbd>Space</kbd> chạy/dừng · <kbd>.</kbd> bước · Lăn chuột để zoom</li>
         </ul>
         <h3>Màu tín hiệu</h3>
         <ul className="legend">
@@ -146,14 +178,44 @@ export function PropertiesPanel({ sim, tps }: { sim: Simulator; tps: number }) {
           IC tuỳ chỉnh · {subDef.inputs.length} vào · {subDef.outputs.length} ra
         </p>
       )}
-      <label className="field">
-        Nhãn
-        <input
-          value={inst.props?.label ?? ''}
-          placeholder="(không có)"
-          onChange={(e) => updateProps(inst.id, { label: e.target.value })}
-        />
-      </label>
+      {inst.type === 'NOTE' && (() => {
+        const noteFontSize = clampNoteFontSize(inst.props?.fontSize);
+        return (
+          <>
+            <label className="field">
+              Nội dung ghi chú
+              <textarea
+                className="note-editor-textarea"
+                rows={4}
+                value={inst.props?.text ?? DEFAULT_NOTE_TEXT}
+                placeholder="Nhập nội dung ghi chú…"
+                onChange={(e) => updateProps(inst.id, { text: e.target.value })}
+              />
+            </label>
+            <label className="field">
+              Cỡ chữ: <b className="mono">{noteFontSize}px</b>
+              <input
+                type="range"
+                min={MIN_NOTE_FONT_SIZE}
+                max={MAX_NOTE_FONT_SIZE}
+                step={1}
+                value={noteFontSize}
+                onChange={(e) => updateProps(inst.id, { fontSize: +e.target.value })}
+              />
+            </label>
+          </>
+        );
+      })()}
+      {inst.type !== 'NOTE' && (
+        <label className="field">
+          Nhãn
+          <input
+            value={inst.props?.label ?? ''}
+            placeholder="(không có)"
+            onChange={(e) => updateProps(inst.id, { label: e.target.value })}
+          />
+        </label>
+      )}
       {isMultiInputGate(inst.type) && (() => {
         const inputCount = clampGateInputs(inst.props?.inputs);
         return (

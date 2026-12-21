@@ -1,12 +1,13 @@
 import type { CompInstance, CompProps, CompType, Signal, SubcircuitDef } from './types';
 
-export type Category = 'input' | 'gate' | 'seq' | 'output';
+export type Category = 'input' | 'gate' | 'seq' | 'output' | 'util';
 
 export const CATEGORY_NAMES: Record<Category, string> = {
   input: 'Đầu vào',
   gate: 'Cổng logic',
   seq: 'Tuần tự',
   output: 'Đầu ra',
+  util: 'Tiện ích',
 };
 
 export interface PinDef {
@@ -37,6 +38,16 @@ export interface CompDef {
 export const MIN_GATE_INPUTS = 2;
 export const MAX_GATE_INPUTS = 8;
 export const DEFAULT_GATE_INPUTS = 2;
+
+export const DEFAULT_NOTE_TEXT = 'Ghi chú';
+export const MIN_NOTE_FONT_SIZE = 10;
+export const MAX_NOTE_FONT_SIZE = 28;
+export const DEFAULT_NOTE_FONT_SIZE = 13;
+
+export function clampNoteFontSize(n?: number): number {
+  if (typeof n !== 'number' || !Number.isFinite(n)) return DEFAULT_NOTE_FONT_SIZE;
+  return Math.max(MIN_NOTE_FONT_SIZE, Math.min(MAX_NOTE_FONT_SIZE, Math.round(n)));
+}
 
 const MULTI_INPUT_GATE_TYPES = new Set<CompType>([
   'AND', 'OR', 'NAND', 'NOR', 'XOR', 'XNOR',
@@ -230,6 +241,18 @@ export const COMPONENTS: Record<CompType, CompDef> = {
     initState: noState,
     evaluate: () => ({ out: [] }),
   },
+  NOTE: {
+    type: 'NOTE',
+    name: 'Ghi chú',
+    description: 'Thêm chú thích văn bản trên sơ đồ (không ảnh hưởng mô phỏng)',
+    category: 'util',
+    w: 140,
+    h: 56,
+    inputs: [],
+    outputs: [],
+    initState: noState,
+    evaluate: () => ({ out: [] }),
+  },
   SUBCIRCUIT: {
     type: 'SUBCIRCUIT',
     name: 'IC không xác định',
@@ -300,6 +323,7 @@ export const PALETTE_ORDER: CompType[] = [
   'AND', 'OR', 'NOT', 'NAND', 'NOR', 'XOR', 'XNOR',
   'DFF',
   'LED', 'HEX',
+  'NOTE',
 ];
 
 export const DEFAULT_CLOCK_HALF = 20;

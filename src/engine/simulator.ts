@@ -121,6 +121,7 @@ export class Simulator {
       mappedOutputIds: Set<string>,
     ) => {
       for (const inst of subCircuit.components) {
+        if (inst.type === 'NOTE') continue;
         const fullId = prefix + inst.id;
         if (inst.type === 'SUBCIRCUIT') {
           const subId = inst.props?.subcircuitId;

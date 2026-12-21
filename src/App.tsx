@@ -12,7 +12,7 @@ import { SubcircuitDialog } from './ui/SubcircuitDialog';
 import { Toolbar, type DrawerTab } from './ui/Toolbar';
 import { TruthTablePanel } from './ui/TruthTablePanel';
 import { WaveformPanel } from './ui/WaveformPanel';
-import { snap } from './ui/geometry';
+import { computeFitView, snap } from './ui/geometry';
 
 /** Khoá topology: chỉ dựng lại netlist khi linh kiện/dây/thuộc tính/IC đổi, không phải khi kéo. */
 function topoKey(c: ReturnType<typeof useCircuit.getState>['circuit']) {
@@ -54,6 +54,8 @@ export default function App() {
   simRef.current = sim;
   const runRef = useRef({ running, tps });
   runRef.current = { running, tps };
+  const spaceHeldRef = useRef(false);
+  const pannedDuringSpaceRef = useRef(false);
 
   // Đồng bộ kênh sóng từ store vào WaveformRecorder
   useEffect(() => {
@@ -186,6 +188,15 @@ export default function App() {
     setDrawerTab((cur) => (cur === tab ? null : tab));
   }, []);
 
+  const fitView = useCallback(() => {
+    const el = document.querySelector('.canvas');
+    const r = el?.getBoundingClientRect();
+    const vw = r && r.width > 0 ? r.width : 800;
+    const vh = r && r.height > 0 ? r.height : 600;
+    const c = useCircuit.getState().circuit;
+    setView(computeFitView(c.components, c.subcircuits, vw, vh));
+  }, []);
+
   // ---------- Menu Electron & phím tắt ----------
   useEffect(() => {
     if (!window.logiclab) return;
@@ -205,27 +216,65 @@ export default function App() {
   }, [filePath, modified]);
 
   useEffect(() => {
+    const isTextTarget = (t: EventTarget | null) => {
+      const tag = (t as HTMLElement | null)?.tagName;
+      return tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA';
+    };
     const onKey = (e: KeyboardEvent) => {
       if (icDialogOpen) return;
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+      if (isTextTarget(e.target)) return;
       const st = useCircuit.getState();
       const ctrl = e.ctrlKey || e.metaKey;
       const k = e.key.toLowerCase();
       if (ctrl && k === 'z' && !e.shiftKey) { e.preventDefault(); st.undo(); }
       else if (ctrl && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); st.redo(); }
+      else if (ctrl && k === 'c') { e.preventDefault(); st.copySelected(); }
+      else if (ctrl && k === 'v') { e.preventDefault(); st.pasteClipboard(); }
       else if (ctrl && !window.logiclab && k === 's') { e.preventDefault(); doSave(false); }
       else if (ctrl && !window.logiclab && k === 'o') { e.preventDefault(); doOpen(); }
       else if (ctrl) return;
       else if (k === 'delete' || k === 'backspace') st.deleteSelected();
       else if (k === 'r') st.rotateSelected();
-      else if (k === ' ') { e.preventDefault(); setRunning((r) => !r); }
+      else if (k === 'f') { e.preventDefault(); fitView(); }
+      else if (k === ' ') {
+        e.preventDefault();
+        if (!e.repeat) {
+          spaceHeldRef.current = true;
+          pannedDuringSpaceRef.current = false;
+        }
+      }
       else if (k === '.') step();
       else if (k === 'escape') st.select(null);
     };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key !== ' ') return;
+      if (icDialogOpen || isTextTarget(e.target)) {
+        spaceHeldRef.current = false;
+        pannedDuringSpaceRef.current = false;
+        return;
+      }
+      if (spaceHeldRef.current) {
+        e.preventDefault();
+        spaceHeldRef.current = false;
+        if (!pannedDuringSpaceRef.current) {
+          setRunning((r) => !r);
+        }
+        pannedDuringSpaceRef.current = false;
+      }
+    };
+    const onBlur = () => {
+      spaceHeldRef.current = false;
+      pannedDuringSpaceRef.current = false;
+    };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [doSave, doOpen, step, icDialogOpen]);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, [doSave, doOpen, step, fitView, icDialogOpen]);
 
   return (
     <div className="app">
@@ -243,6 +292,7 @@ export default function App() {
         onSave={() => doSave(false)}
         onExample={doExample}
         onOpenIcDialog={() => setIcDialogOpen(true)}
+        onFitView={fitView}
         drawerTab={drawerTab}
         onToggleDrawer={toggleDrawer}
       />
@@ -250,7 +300,14 @@ export default function App() {
         <Palette onAdd={addAtCenter} />
         <div className="center-col">
           <div className="canvas-wrap">
-            <Canvas sim={sim} frame={frame} view={view} setView={setView} />
+            <Canvas
+              sim={sim}
+              frame={frame}
+              view={view}
+              setView={setView}
+              spaceHeldRef={spaceHeldRef}
+              pannedDuringSpaceRef={pannedDuringSpaceRef}
+            />
             <div className="zoom-badge mono">{Math.round(view.k * 100)}%</div>
             {toast && <div className="toast">{toast}</div>}
           </div>
