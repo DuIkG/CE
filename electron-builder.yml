@@ -1,0 +1,11 @@
+appId: com.logiclab.app
+productName: LogicLab
+directories:
+  output: release
+files:
+  - dist/**
+  - dist-electron/**
+  - package.json
+linux:
+  target: AppImage
+  category: Education

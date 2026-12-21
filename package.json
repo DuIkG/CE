@@ -1,0 +1,40 @@
+{
+  "name": "logiclab",
+  "version": "0.1.0",
+  "description": "LogicLab - mô phỏng mạch số thời gian thực cho người học",
+  "main": "dist-electron/main.js",
+  "author": "LogicLab",
+  "license": "MIT",
+  "scripts": {
+    "dev": "concurrently -k -n vite,electron \"vite\" \"npm:dev:electron\"",
+    "dev:electron": "tsc -p electron && wait-on tcp:5173 && electron . --dev",
+    "web": "vite",
+    "build": "tsc --noEmit && vite build && tsc -p electron",
+    "start": "electron .",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit && tsc -p electron --noEmit",
+    "dist": "npm run build && electron-builder --linux AppImage"
+  },
+  "dependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "zustand": "^5.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.3.0",
+    "concurrently": "^9.0.0",
+    "electron": "^33.0.0",
+    "electron-builder": "^25.0.0",
+    "typescript": "^5.6.0",
+    "vite": "^6.0.0",
+    "vitest": "^3.0.0",
+    "wait-on": "^8.0.0"
+  },
+  "allowScripts": {
+    "electron@33.4.11": true,
+    "esbuild@0.25.12": true
+  }
+}

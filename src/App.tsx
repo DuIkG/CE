@@ -1,0 +1,317 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Simulator } from './engine/simulator';
+import type { CompType } from './engine/types';
+import { WaveformRecorder } from './engine/waveform';
+import { EXAMPLES } from './examples';
+import { useCircuit } from './store/circuitStore';
+import { Canvas, type View } from './ui/Canvas';
+import { openCircuit, saveCircuit } from './ui/fileIO';
+import { Palette } from './ui/Palette';
+import { PropertiesPanel } from './ui/PropertiesPanel';
+import { SubcircuitDialog } from './ui/SubcircuitDialog';
+import { Toolbar, type DrawerTab } from './ui/Toolbar';
+import { TruthTablePanel } from './ui/TruthTablePanel';
+import { WaveformPanel } from './ui/WaveformPanel';
+import { snap } from './ui/geometry';
+
+/** Khoá topology: chỉ dựng lại netlist khi linh kiện/dây/thuộc tính/IC đổi, không phải khi kéo. */
+function topoKey(c: ReturnType<typeof useCircuit.getState>['circuit']) {
+  return JSON.stringify([
+    c.components.map((k) => [k.id, k.type, k.props?.half, k.props?.subcircuitId, k.props?.inputs]),
+    c.wires,
+    c.subcircuits ?? null,
+  ]);
+}
+
+export default function App() {
+  const circuit = useCircuit((s) => s.circuit);
+  const waveformChannels = useCircuit((s) => s.waveformChannels);
+  const filePath = useCircuit((s) => s.filePath);
+  const modified = useCircuit((s) => s.modified);
+
+  const [running, setRunning] = useState(true);
+  const [tps, setTps] = useState(30);
+  const [frame, setFrame] = useState(0);
+  const [view, setView] = useState<View>({ x: 40, y: 20, k: 1 });
+  const [toast, setToast] = useState<string | null>(null);
+  const [sessionId, setSessionId] = useState(0);
+  const [drawerTab, setDrawerTab] = useState<DrawerTab | null>(null);
+  const [icDialogOpen, setIcDialogOpen] = useState(false);
+
+  // ---------- Bộ mô phỏng & Bộ ghi sóng ----------
+  const prevSim = useRef<Simulator | undefined>(undefined);
+  const recorderRef = useRef<WaveformRecorder>(new WaveformRecorder());
+  const key = topoKey(circuit);
+
+  const sim = useMemo(() => {
+    const s = new Simulator();
+    s.load(useCircuit.getState().circuit, prevSim.current);
+    prevSim.current = s;
+    return s;
+  }, [key, sessionId]);
+
+  const simRef = useRef(sim);
+  simRef.current = sim;
+  const runRef = useRef({ running, tps });
+  runRef.current = { running, tps };
+
+  // Đồng bộ kênh sóng từ store vào WaveformRecorder
+  useEffect(() => {
+    recorderRef.current.setChannels(waveformChannels);
+    if (waveformChannels.length > 0) {
+      recorderRef.current.record(simRef.current);
+    }
+    setFrame((f) => f + 1);
+  }, [waveformChannels]);
+
+  // Ghi mẫu ban đầu ngay sau khi dựng lại Simulator
+  useEffect(() => {
+    recorderRef.current.record(sim);
+    setFrame((f) => f + 1);
+  }, [sim]);
+
+  useEffect(() => {
+    let raf = 0;
+    let last = performance.now();
+    let acc = 0;
+    let seen = -1;
+    const loop = (t: number) => {
+      const dt = Math.min(0.1, (t - last) / 1000);
+      last = t;
+      const s = simRef.current;
+      if (runRef.current.running) {
+        acc += dt * runRef.current.tps;
+        const n = Math.floor(acc);
+        acc -= n;
+        for (let i = 0; i < n; i++) {
+          s.tick();
+          recorderRef.current.record(s);
+        }
+      }
+      if (s.version !== seen) {
+        seen = s.version;
+        setFrame((f) => f + 1);
+      }
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
+  const step = useCallback(() => {
+    simRef.current.tick();
+    recorderRef.current.record(simRef.current);
+    setFrame((f) => f + 1);
+  }, []);
+
+  const handleClearWaveforms = useCallback(() => {
+    recorderRef.current.clear();
+    recorderRef.current.record(simRef.current);
+    setFrame((f) => f + 1);
+  }, []);
+
+  const handleRefreshFrame = useCallback(() => {
+    setFrame((f) => f + 1);
+  }, []);
+
+  const flash = useCallback((msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast(null), 2200);
+  }, []);
+
+  const resetSession = useCallback(() => {
+    prevSim.current = undefined;
+    recorderRef.current.clear();
+    setSessionId((id) => id + 1);
+  }, []);
+
+  // ---------- File ----------
+  const confirmDiscard = () =>
+    !useCircuit.getState().modified || confirm('Mạch hiện tại chưa được lưu. Bỏ thay đổi?');
+
+  const doNew = useCallback(() => {
+    if (!confirmDiscard()) return;
+    resetSession();
+    useCircuit.getState().loadCircuit({ version: 1, components: [], wires: [] });
+  }, [resetSession]);
+
+  const doOpen = useCallback(async () => {
+    if (!confirmDiscard()) return;
+    try {
+      const r = await openCircuit();
+      if (r) {
+        resetSession();
+        useCircuit.getState().loadCircuit(r.circuit, r.path);
+        flash('Đã mở mạch');
+      }
+    } catch (e) {
+      alert('Không mở được file: ' + (e as Error).message);
+    }
+  }, [resetSession, flash]);
+
+  const doSave = useCallback(async (saveAs = false) => {
+    const st = useCircuit.getState();
+    const p = await saveCircuit(st.circuit, st.filePath, saveAs);
+    if (p) {
+      st.markSaved(p);
+      flash('Đã lưu: ' + p);
+    }
+  }, [flash]);
+
+  const doExample = useCallback((k: string) => {
+    const ex = EXAMPLES.find((e) => e.key === k);
+    if (!ex || !confirmDiscard()) return;
+    resetSession();
+    useCircuit.getState().loadCircuit(ex.make());
+    setView({ x: 40, y: 20, k: 1 });
+    flash('Đã mở mạch mẫu: ' + ex.name);
+  }, [resetSession, flash]);
+
+  const addAtCenter = useCallback((type: CompType, subcircuitId?: string) => {
+    const el = document.querySelector('.canvas');
+    const r = el?.getBoundingClientRect();
+    const cx = r ? r.width / 2 : 400;
+    const cy = r ? r.height / 2 : 300;
+    const jitter = (Math.random() - 0.5) * 60;
+    const x = snap((cx - view.x) / view.k + jitter);
+    const y = snap((cy - view.y) / view.k + jitter);
+    if (type === 'SUBCIRCUIT' && subcircuitId) {
+      useCircuit.getState().addSubcircuitInstance(subcircuitId, x, y);
+    } else {
+      useCircuit.getState().addComponent(type, x, y);
+    }
+  }, [view]);
+
+  const toggleDrawer = useCallback((tab: DrawerTab) => {
+    setDrawerTab((cur) => (cur === tab ? null : tab));
+  }, []);
+
+  // ---------- Menu Electron & phím tắt ----------
+  useEffect(() => {
+    if (!window.logiclab) return;
+    return window.logiclab.onMenu((a) => {
+      if (a === 'new') doNew();
+      else if (a === 'open') doOpen();
+      else if (a === 'save') doSave(false);
+      else if (a === 'saveAs') doSave(true);
+      else if (a.startsWith('example:')) doExample(a.slice(8));
+    });
+  }, [doNew, doOpen, doSave, doExample]);
+
+  useEffect(() => {
+    const name = filePath ? filePath.split(/[\\/]/).pop() : 'Mạch chưa đặt tên';
+    const title = `${modified ? '● ' : ''}${name} — LogicLab`;
+    document.title = title;
+  }, [filePath, modified]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (icDialogOpen) return;
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+      const st = useCircuit.getState();
+      const ctrl = e.ctrlKey || e.metaKey;
+      const k = e.key.toLowerCase();
+      if (ctrl && k === 'z' && !e.shiftKey) { e.preventDefault(); st.undo(); }
+      else if (ctrl && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); st.redo(); }
+      else if (ctrl && !window.logiclab && k === 's') { e.preventDefault(); doSave(false); }
+      else if (ctrl && !window.logiclab && k === 'o') { e.preventDefault(); doOpen(); }
+      else if (ctrl) return;
+      else if (k === 'delete' || k === 'backspace') st.deleteSelected();
+      else if (k === 'r') st.rotateSelected();
+      else if (k === ' ') { e.preventDefault(); setRunning((r) => !r); }
+      else if (k === '.') step();
+      else if (k === 'escape') st.select(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [doSave, doOpen, step, icDialogOpen]);
+
+  return (
+    <div className="app">
+      <Toolbar
+        running={running}
+        setRunning={setRunning}
+        onStep={step}
+        tps={tps}
+        setTps={setTps}
+        tick={sim.tickCount}
+        oscillating={sim.oscillating}
+        simErrors={sim.errors}
+        onNew={doNew}
+        onOpen={doOpen}
+        onSave={() => doSave(false)}
+        onExample={doExample}
+        onOpenIcDialog={() => setIcDialogOpen(true)}
+        drawerTab={drawerTab}
+        onToggleDrawer={toggleDrawer}
+      />
+      <div className="main">
+        <Palette onAdd={addAtCenter} />
+        <div className="center-col">
+          <div className="canvas-wrap">
+            <Canvas sim={sim} frame={frame} view={view} setView={setView} />
+            <div className="zoom-badge mono">{Math.round(view.k * 100)}%</div>
+            {toast && <div className="toast">{toast}</div>}
+          </div>
+          {drawerTab !== null && (
+            <section className="bottom-drawer" aria-label="Công cụ phân tích mạch">
+              <div className="drawer-tabs">
+                <div className="drawer-tab-list" role="tablist">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={drawerTab === 'waveform'}
+                    className={drawerTab === 'waveform' ? 'drawer-tab active' : 'drawer-tab'}
+                    onClick={() => setDrawerTab('waveform')}
+                  >
+                    〰 Bộ phân tích logic (Sóng)
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={drawerTab === 'truth'}
+                    className={drawerTab === 'truth' ? 'drawer-tab active' : 'drawer-tab'}
+                    onClick={() => setDrawerTab('truth')}
+                  >
+                    ⊞ Bảng chân trị
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  className="drawer-close"
+                  onClick={() => setDrawerTab(null)}
+                  title="Đóng bảng phân tích"
+                  aria-label="Đóng bảng phân tích"
+                >
+                  ✕
+                </button>
+              </div>
+              <div className="drawer-body">
+                {drawerTab === 'waveform' ? (
+                  <WaveformPanel
+                    recorder={recorderRef.current}
+                    sim={sim}
+                    frame={frame}
+                    onClear={handleClearWaveforms}
+                    onRefresh={handleRefreshFrame}
+                  />
+                ) : (
+                  <TruthTablePanel sim={sim} frame={frame} />
+                )}
+              </div>
+            </section>
+          )}
+        </div>
+        <PropertiesPanel sim={sim} tps={tps} />
+      </div>
+      <SubcircuitDialog
+        open={icDialogOpen}
+        onClose={() => setIcDialogOpen(false)}
+        onCreated={(sub, placedId) =>
+          flash(placedId ? `Đã tạo và đặt IC “${sub.name}”` : `Đã lưu IC “${sub.name}” vào thư viện`)
+        }
+      />
+    </div>
+  );
+}
